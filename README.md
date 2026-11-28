@@ -31,6 +31,17 @@ relatório e na etiqueta. O app mostra o **retângulo para o pedido**: a medida 
 em cada lado; a folga pode ser mudada). Esse retângulo é o que entra no WGglass, e o eCutter encaixa
 na chapa. No DXF a origem 0,0 é o canto desse retângulo, então o molde cai dentro da reserva na mesa.
 
+## Fila da mesa (vendedor → PC da mesa)
+
+O botão **Enviar para a mesa** (resultado e editor) manda o DXF, a foto e os dados (pedido, cliente,
+referência, vendedor do login, retângulo) para uma fila na nuvem (Supabase, região São Paulo). A aba
+**Mesa** lista os moldes: baixar o DXF, ver a foto e marcar como cortado. Pedido e cliente são obrigatórios.
+
+- Cada pessoa entra na fila com um e-mail e senha criados no painel do Supabase (cadastro aberto desligado).
+  A chave `sb_publishable_…` no código é pública por desenho; quem decide o acesso são as regras do banco
+  (`admin/banco_schema.sql`, fora do repositório: não leva chaves, mas é dado de configuração da loja).
+- O app não apaga nada da fila; só cria moldes e muda o status.
+
 ## Como usar
 
 1. **Marcadores.** Gere o PDF dos 4 marcadores no app ("Baixar marcadores em PDF"). Imprima em A4, a

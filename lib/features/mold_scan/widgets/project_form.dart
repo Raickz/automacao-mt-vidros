@@ -16,6 +16,8 @@ import '../theme/mold_scan_theme.dart';
 class ProjectData {
   final name = TextEditingController(text: 'Molde 01');
   final order = TextEditingController();
+  final client = TextEditingController();
+  final reference = TextEditingController();
   final material = TextEditingController();
   final thickness = TextEditingController(text: '4');
   final instructions = TextEditingController();
@@ -39,6 +41,9 @@ class ProjectData {
       padMm: slackMm / 2,
       comments: [
         if (order.text.trim().isNotEmpty) 'Pedido: ${order.text.trim()}',
+        if (client.text.trim().isNotEmpty) 'Cliente: ${client.text.trim()}',
+        if (reference.text.trim().isNotEmpty)
+          'Referencia: ${reference.text.trim()}',
         'Projeto: ${name.text.trim()}',
         ...orderRectComments(w, h, slackMm),
         if (material.text.trim().isNotEmpty)
@@ -60,6 +65,8 @@ class ProjectData {
   void dispose() {
     name.dispose();
     order.dispose();
+    client.dispose();
+    reference.dispose();
     slack.dispose();
     material.dispose();
     thickness.dispose();
@@ -80,6 +87,23 @@ class ProjectFields extends StatelessWidget {
         Text('Dados do projeto', style: MoldScanType.headline(24)),
         const SizedBox(height: 14),
         OrderField(controller: data.order),
+        const SizedBox(height: 12),
+        TextField(
+          controller: data.client,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Cliente',
+            prefixIcon: Icon(Icons.person_outline),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: data.reference,
+          decoration: const InputDecoration(
+            labelText: 'Referência / obra (opcional)',
+            hintText: 'ex.: espelho do banheiro',
+          ),
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: data.name,

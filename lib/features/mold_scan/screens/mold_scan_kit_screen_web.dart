@@ -27,6 +27,10 @@ import 'package:image/image.dart' as img;
 
 import 'dart:convert';
 
+import '../../auth/auth_scope.dart';
+import '../../queue/queue_ui.dart';
+import '../../queue/table_job.dart';
+
 class MoldScanKitScreen extends StatefulWidget {
   const MoldScanKitScreen({super.key});
 
@@ -47,7 +51,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
   CameraPose? _pose;
   BoardGeometry? _resultBoard;
   bool _scaleFromMarkers = false;
-  int _tab = 0; // 0 = digitalizar, 1 = biblioteca, 2 = histórico
+  int _tab = 0; // 0 = digitalizar, 1 = biblioteca, 2 = histórico, 3 = mesa
   bool _editing = false; // scan result open in the editor
   bool _picking = false; // manual calibration
   bool _showOriginal = false; // "antes" view of the result
@@ -291,6 +295,38 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
     });
   }
 
+  /// Sends the measured mold to the cutting table's queue.
+  Future<void> _sendToTable() async {
+    final contour = _contour;
+    if (contour == null) return;
+    final problem = TableJob.missing(
+      order: _project.order.text,
+      client: _project.client.text,
+    );
+    if (problem != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
+    final shown = _shown(contour);
+    final xs = shown.map((p) => p.x), ys = shown.map((p) => p.y);
+    await sendToTable(
+      context,
+      TableJob(
+        seller: AuthScope.maybeOf(context)?.userName ?? '',
+        order: _project.order.text,
+        client: _project.client.text,
+        reference: _project.reference.text,
+        material: _project.material.text,
+        thicknessMm: _project.thicknessMm,
+        widthMm: xs.reduce(max) - xs.reduce(min),
+        heightMm: ys.reduce(max) - ys.reduce(min),
+        slackMm: _project.slackMm,
+        dxf: _project.dxf(shown),
+      ),
+      photo: _preview,
+    );
+  }
+
   void _downloadDxf() {
     final contour = _contour;
     if (contour == null) return;
@@ -383,6 +419,17 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                       // Three tabs must fit a 360 px phone: icons only on
                       // wide screens.
                       showSelectedIcon: false,
+                      // Four labels on a phone: tighter, so none breaks in two.
+                      style: wide
+                          ? null
+                          : const ButtonStyle(
+                              padding: WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(horizontal: 2),
+                              ),
+                              textStyle: WidgetStatePropertyAll(
+                                TextStyle(fontSize: 13),
+                              ),
+                            ),
                       segments: [
                         ButtonSegment(
                           value: 0,
@@ -403,12 +450,21 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                           icon: wide ? const Icon(Icons.history) : null,
                           label: const Text('Histórico'),
                         ),
+                        ButtonSegment(
+                          value: 3,
+                          icon: wide
+                              ? const Icon(Icons.precision_manufacturing_outlined)
+                              : null,
+                          label: const Text('Mesa'),
+                        ),
                       ],
                       selected: {_tab},
                       onSelectionChanged: (s) => setState(() => _tab = s.first),
                     ),
                     SizedBox(height: wide ? 32 : 22),
-                    if (_tab == 2)
+                    if (_tab == 3)
+                      const TableQueuePage()
+                    else if (_tab == 2)
                       const ScanHistoryPage()
                     else if (_tab == 1)
                       MoldLibraryPage(
@@ -423,6 +479,9 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                             MoldOutline(_shown(_contour!)).normalized(),
                         initialName: _project.name.text.trim(),
                         order: _project.order.text.trim(),
+                        client: _project.client.text.trim(),
+                        reference: _project.reference.text.trim(),
+                        photo: _preview,
                         slackMm: _project.slackMm,
                         material: _project.material.text.trim(),
                         instructions: _project.instructions.text.trim(),
@@ -736,6 +795,15 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
               onPressed: _downloadDxf,
               icon: const Icon(Icons.download, size: 20),
               label: const Text('Baixar DXF'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: _sendToTable,
+              icon: const Icon(Icons.send_outlined, size: 20),
+              label: const Text('Enviar para a mesa'),
             ),
           ),
           const SizedBox(height: 10),

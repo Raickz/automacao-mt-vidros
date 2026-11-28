@@ -3,6 +3,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../auth/auth_scope.dart';
+import '../../queue/queue_ui.dart';
+import '../../queue/table_job.dart';
+
 import '../services/cut_job.dart';
 // Loaded only when a PDF is asked for: package:pdf is big and would slow
 // down opening the app.
@@ -194,6 +198,11 @@ class MoldEditor extends StatefulWidget {
   final String material;
   final String instructions;
   final String order;
+  final String client;
+  final String reference;
+
+  /// The photo of the scan (shown to the table with the mold), if any.
+  final Uint8List? photo;
   final double slackMm;
 
   const MoldEditor({
@@ -208,6 +217,9 @@ class MoldEditor extends StatefulWidget {
     this.material = '',
     this.instructions = '',
     this.order = '',
+    this.client = '',
+    this.reference = '',
+    this.photo,
     this.slackMm = CutJob.defaultSlackMm,
   });
 
@@ -229,6 +241,12 @@ class _MoldEditorState extends State<MoldEditor> {
   final _glass = TextEditingController();
   late final TextEditingController _order = TextEditingController(
     text: widget.order,
+  );
+  late final TextEditingController _client = TextEditingController(
+    text: widget.client,
+  );
+  late final TextEditingController _reference = TextEditingController(
+    text: widget.reference,
   );
   late final TextEditingController _slack = TextEditingController(
     text: _fmt(widget.slackMm),
@@ -278,6 +296,8 @@ class _MoldEditorState extends State<MoldEditor> {
       _material,
       _glass,
       _order,
+      _client,
+      _reference,
       _slack,
       _instructions,
       _priceM2,
@@ -398,29 +418,60 @@ class _MoldEditorState extends State<MoldEditor> {
     return '${o.isEmpty ? '' : 'Pedido${o}_'}${n.isEmpty ? 'molde' : n}${r == null ? '' : '_${r.width.round()}x${r.height.round()}mm'}';
   }
 
+  String _dxfText(MoldOutline r) {
+    final j = _job();
+    return DxfWriter.write(
+      r.points,
+      padMm: _slackMm / 2,
+      comments: [
+        if (j.order.isNotEmpty) 'Pedido: ${j.order}',
+        if (_client.text.trim().isNotEmpty) 'Cliente: ${_client.text.trim()}',
+        if (_reference.text.trim().isNotEmpty)
+          'Referencia: ${_reference.text.trim()}',
+        'Projeto: ${j.name}',
+        'Medida final: ${r.width.toStringAsFixed(1)} x ${r.height.toStringAsFixed(1)} mm',
+        ...orderRectComments(r.width, r.height, _slackMm),
+        if (j.material.trim().isNotEmpty) 'Material: ${j.material.trim()}',
+        if ((j.glassThicknessMm ?? 0) > 0) 'Espessura: ${j.glassThicknessMm} mm',
+        if (j.marginMm != 0) 'Margem de corte: ${_fmt(j.marginMm)} mm',
+        if (j.instructions.trim().isNotEmpty)
+          'Instrucoes de corte: ${j.instructions.trim()}',
+      ],
+    );
+  }
+
   void _dxf() {
     final r = _result;
     if (r == null) return;
-    final j = _job();
-    downloadBytes(
-      DxfWriter.write(
-        r.points,
-        padMm: _slackMm / 2,
-        comments: [
-          if (j.order.isNotEmpty) 'Pedido: ${j.order}',
-          'Projeto: ${j.name}',
-          'Medida final: ${r.width.toStringAsFixed(1)} x ${r.height.toStringAsFixed(1)} mm',
-          ...orderRectComments(r.width, r.height, _slackMm),
-          if (j.material.trim().isNotEmpty) 'Material: ${j.material.trim()}',
-          if ((j.glassThicknessMm ?? 0) > 0)
-            'Espessura: ${j.glassThicknessMm} mm',
-          if (j.marginMm != 0) 'Margem de corte: ${_fmt(j.marginMm)} mm',
-          if (j.instructions.trim().isNotEmpty)
-            'Instrucoes de corte: ${j.instructions.trim()}',
-        ],
-      ).codeUnits,
-      '$_fileBase.dxf',
-      'application/dxf',
+    downloadBytes(_dxfText(r).codeUnits, '$_fileBase.dxf', 'application/dxf');
+  }
+
+  Future<void> _sendToTable() async {
+    final r = _result;
+    if (r == null) return;
+    final problem = TableJob.missing(
+      order: _order.text,
+      client: _client.text,
+    );
+    if (problem != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
+    await sendToTable(
+      context,
+      TableJob(
+        seller: AuthScope.maybeOf(context)?.userName ?? '',
+        order: _order.text,
+        client: _client.text,
+        reference: _reference.text,
+        material: _material.text,
+        thicknessMm: _num(_glass),
+        widthMm: r.width,
+        heightMm: r.height,
+        slackMm: _slackMm,
+        dxf: _dxfText(r),
+      ),
+      photo: widget.photo,
     );
   }
 
@@ -643,6 +694,22 @@ class _MoldEditorState extends State<MoldEditor> {
         ),
         const SizedBox(height: 12),
         OrderField(controller: _order, onChanged: (_) => setState(() {})),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _client,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Cliente',
+            prefixIcon: Icon(Icons.person_outline),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _reference,
+          decoration: const InputDecoration(
+            labelText: 'Referência / obra (opcional)',
+          ),
+        ),
         _section('Medida final', [
           Row(
             children: [
@@ -943,6 +1010,11 @@ class _MoldEditorState extends State<MoldEditor> {
                 onPressed: r == null ? null : _dxf,
                 icon: const Icon(Icons.download, size: 20),
                 label: const Text('DXF 1:1'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: r == null ? null : _sendToTable,
+                icon: const Icon(Icons.send_outlined, size: 18),
+                label: const Text('Enviar para a mesa'),
               ),
               OutlinedButton.icon(
                 onPressed: r == null ? null : _svg,
