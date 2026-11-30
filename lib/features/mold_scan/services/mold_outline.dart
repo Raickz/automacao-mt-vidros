@@ -416,6 +416,84 @@ class MoldOutline {
       }
     }
 
+    // A short bump OUTWARD from a straight edge is not part of the glass: it
+    // is a shadow, a floor joint or a stain that the photo's color test took
+    // for the piece. It is absorbed by the straight edge, which is then
+    // fitted on its two straight parts only. Only bumps made of a curve or
+    // a ragged chain of short straight pieces (not a clean three-sided tab),
+    // not taller than [_bumpMaxMm] and shorter than 3/4 of the shorter
+    // neighbor. Dents (a hinge cut-out is one) and
+    // anything with a long straight side stay: they may be real.
+    double signedArea() {
+      var s = 0.0;
+      for (var i = 0; i < n; i++) {
+        final a = dense[i], b = dense[(i + 1) % n];
+        s += a.x * b.y - b.x * a.y;
+      }
+      return s;
+    }
+
+    final areaSign = signedArea() >= 0 ? 1.0 : -1.0;
+
+    double distTo(Point2D p, (Point2D, Point2D) line) {
+      final (o, d) = line;
+      return ((p.x - o.x) * d.y - (p.y - o.y) * d.x).abs();
+    }
+
+    double chord(List<Point2D> r) =>
+        sqrt(pow(r.last.x - r.first.x, 2) + pow(r.last.y - r.first.y, 2));
+
+    var absorbed = true;
+    while (absorbed && runs.length > 4) {
+      absorbed = false;
+      search:
+      for (var p = 0; p < runs.length; p++) {
+        if (lines[p] == null) continue;
+        for (var g = 1; g <= 8; g++) {
+          final q = (p + g + 1) % runs.length;
+          if (q == p || g + 2 > runs.length) break;
+          if (lines[q] == null) continue;
+          final group = [for (var k = 1; k <= g; k++) (p + k) % runs.length];
+          // Three straight sides are a clean tab or notch: real. A curve or a
+          // longer chain of short pieces is a ragged shadow.
+          if (g < 4 && group.every((k) => lines[k] != null)) continue;
+          final straight = [...runs[p], ...runs[q].skip(1)];
+          final line = fit(straight);
+          final tight = max(8.0, 2 * straightToleranceMm);
+          if (runs[p].any((pt) => distTo(pt, line) > tight) ||
+              runs[q].any((pt) => distTo(pt, line) > tight)) {
+            continue; // the two edges do not line up
+          }
+          // Direction of travel along the edge, to tell outward from inward.
+          final dir = _unit(runs[q].last, runs[p].first);
+          final (o, _) = line;
+          var tallest = 0.0, inward = false;
+          for (final k in group) {
+            for (final pt in runs[k]) {
+              final side = dir.x * (pt.y - o.y) - dir.y * (pt.x - o.x);
+              if (side * areaSign > tight) inward = true;
+              tallest = max(tallest, side.abs());
+            }
+          }
+          if (inward || tallest > _bumpMaxMm) continue;
+          final span = sqrt(
+            pow(runs[group.last].last.x - runs[group.first].first.x, 2) +
+                pow(runs[group.last].last.y - runs[group.first].first.y, 2),
+          );
+          if (span > 0.75 * min(chord(runs[p]), chord(runs[q]))) continue;
+          runs[p] = straight;
+          lines[p] = line;
+          for (final i in ([...group, q]..sort()).reversed) {
+            corners.removeAt(i);
+            runs.removeAt(i);
+            lines.removeAt(i);
+          }
+          absorbed = true;
+          break search;
+        }
+      }
+    }
+
     Point2D project(Point2D p, (Point2D, Point2D) line) {
       final (o, d) = line;
       final t = (p.x - o.x) * d.x + (p.y - o.y) * d.y;
@@ -467,6 +545,10 @@ class MoldOutline {
     return out.length < 3 ? this : MoldOutline(out);
   }
 }
+
+/// Tallest bump (or dent) on a straight edge that [MoldOutline.regularized]
+/// treats as a shadow or stain and straightens out, in mm.
+const _bumpMaxMm = 80.0;
 
 Point2D _unit(Point2D to, Point2D from) {
   final dx = to.x - from.x, dy = to.y - from.y;
