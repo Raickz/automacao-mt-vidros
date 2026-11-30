@@ -135,3 +135,10 @@ Código em `lib/features/mold_scan/`:
 O DXF foi lido com a biblioteca `ezdxf`, mas ainda não foi aberto no software de CAM da loja. A distorção
 da lente do celular não é corrigida, e a distância da câmera (para descontar a espessura) assume a lente
 principal do celular: com lente ultra-wide ou zoom o desconto sai menos exato.
+
+## Arquivo SAG (em teste)
+
+Além do DXF, o app gera o `.sag`: o arquivo de forma que o WGglass/eCutter/Edit-Way usam
+(`C:\trajetoria CNC\SHAPE`). É texto: retângulo do pedido no cabeçalho e o contorno como retas
+(`G`, `G1`). O cabeçalho foi conferido com um `.sag` real da loja. **Ainda não foi testado no
+eCutter nem na mesa**: testar primeiro num vidro de sobra e sem mexer nos arquivos reais.

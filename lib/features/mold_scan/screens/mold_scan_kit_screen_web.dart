@@ -327,6 +327,16 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
     );
   }
 
+  void _downloadSag() {
+    final contour = _contour;
+    if (contour == null) return;
+    downloadBytes(
+      _project.sag(_shown(contour)).codeUnits,
+      _project.sagFileName,
+      'application/octet-stream',
+    );
+  }
+
   void _downloadDxf() {
     final contour = _contour;
     if (contour == null) return;
@@ -804,6 +814,15 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
               onPressed: _sendToTable,
               icon: const Icon(Icons.send_outlined, size: 20),
               label: const Text('Enviar para a mesa'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _downloadSag,
+              icon: const Icon(Icons.download_outlined, size: 18),
+              label: const Text('Baixar SAG (em teste)'),
             ),
           ),
           const SizedBox(height: 10),
