@@ -195,6 +195,48 @@ void main() {
       expect(r.height, closeTo(250, 1.0));
     });
 
+    // Same rectangle with a 200 mm wide, 45 mm tall bump on the long edge
+    // (the shadow of a floor joint taken for the piece).
+    List<Point2D> rectWithBump({double height = 45, double width = 200}) {
+      final pts = <Point2D>[];
+      for (var x = 0; x < 1400; x++) {
+        final u = (x - 500) / width;
+        final bump = u >= 0 && u <= 1 ? height * sin(u * pi) : 0.0;
+        pts.add(Point2D(x.toDouble(), -bump));
+      }
+      for (var y = 0; y < 500; y++) {
+        pts.add(Point2D(1400, y.toDouble()));
+      }
+      for (var x = 1400; x > 0; x--) {
+        pts.add(Point2D(x.toDouble(), 500));
+      }
+      for (var y = 500; y > 0; y--) {
+        pts.add(Point2D(0, y.toDouble()));
+      }
+      return pts;
+    }
+
+    test('calombo curto numa borda reta (sombra do piso) é endireitado', () {
+      final r = MoldOutline(rectWithBump()).regularized();
+      expect(r.points.length, 4);
+      expect(r.width, closeTo(1400, 1.0));
+      expect(r.height, closeTo(500, 1.0));
+    });
+
+    test('entrada para dentro (como um recorte) não é apagada', () {
+      final pts = rectWithBump()
+          .map((p) => Point2D(p.x, p.y < 0 ? -p.y : p.y))
+          .toList();
+      // The same 45 mm bump, now going into the piece.
+      final r = MoldOutline(pts).regularized();
+      expect(r.points.length, greaterThan(4));
+    });
+
+    test('saliência grande (mais de 80 mm) continua, pode ser forma de verdade', () {
+      final r = MoldOutline(rectWithBump(height: 150)).regularized();
+      expect(r.height, greaterThan(600)); // the 150 mm bump is kept
+    });
+
     test('círculo continua curva lisa, sem cantos, na medida', () {
       final c = MoldCatalog.all[0].outline().resized(600, 600).resampled();
       var seed = 3;
