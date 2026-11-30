@@ -11,7 +11,9 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
-| 2026-11-26 | Baixa (precisão) | O contorno bruto (tela de resultado e "Baixar DXF" direto) sai ~1 mm maior por lado por causa dos degraus de pixel. O editor já usa as retas ajustadas. Falta decidir se o DXF direto passa a usá-las também. | `services/contour_extractor.dart`, `screens/mold_scan_kit_screen_web.dart` |
+| 2026-11-30 | Média (segurança, decisão do dono) | Sessão e código do aparelho são texto no localStorage: quem copia uma ativação verdadeira e o código do aparelho para outro navegador e escreve a sessão à mão entra sem senha. Sem servidor não há como fechar; alternativa: abrir o app com o login do Supabase. | `lib/features/auth/` |
+| 2026-11-30 | Informativo | Regras do banco da fila (`admin/banco_schema.sql`) ficam fora do repositório: conferir no Supabase que o RLS não deixa um usuário apagar ou reescrever moldes de outro. | Supabase |
+| 2026-11-26 | Baixa (precisão) | O contorno bruto (tela de resultado e "Baixar DXF" direto) sai ~1 mm maior por lado por causa dos degraus de pixel. O editor já usa as retas ajustadas. Falta decidir se o DXF direto passa a usá-las também. Desde o #10 o "Enviar para a mesa" da tela de resultado também manda o contorno bruto. | `services/contour_extractor.dart`, `screens/mold_scan_kit_screen_web.dart` |
 | 2026-11-26 | Informativo | O `image_picker` redimensiona e recomprime a foto no navegador antes da checagem de 64 MP do app. Trocar só com teste em navegador (orientação da calibração manual). | `screens/mold_scan_kit_screen_web.dart` |
 | 2026-11-24 | Média | O pipeline roda na thread da interface: a tela congela ~1-3 s em celular fraco (já ficou 2-2,6x mais rápido no #5). Avaliar Web Worker (o pipeline é Dart puro). | `services/mold_scan_service_web.dart` |
 | 2026-11-24 | Processo | Conferir no início de cada execução se já existe branch `auditoria/<data>` ou PR aberto, e partir dele (feito em 2026-11-26). | rotina agendada |
@@ -25,3 +27,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
   animado e formatos que celular não produz recusados.
 - [2026-11-26](2026-11-26.md) — editor não estica mais as retas ajustadas de volta aos degraus da foto
   (a peça saía 1-3 mm maior); histórico à prova de data inválida; orçamento não derruba o editor.
+- [2026-11-30](2026-11-30.md) — login: sessão salva só abre o app com ativação de assinatura válida; trava
+  de senha errada não volta a 30 s; fila da mesa: caminho da foto validado e DXF conferido (completo e com a
+  medida da fila) antes de ir para o eCutter.
