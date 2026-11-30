@@ -17,6 +17,7 @@ import '../services/number_input.dart';
 import '../services/mold_outline.dart';
 import '../services/mold_store.dart';
 import '../services/quote.dart';
+import '../services/sag_writer.dart';
 import '../services/svg_writer.dart';
 import '../services/web_download.dart';
 import '../theme/mold_scan_colors.dart';
@@ -444,6 +445,23 @@ class _MoldEditorState extends State<MoldEditor> {
     final r = _result;
     if (r == null) return;
     downloadBytes(_dxfText(r).codeUnits, '$_fileBase.dxf', 'application/dxf');
+  }
+
+  /// The shape file of the table chain (.sag), same frame as the DXF.
+  void _sag() {
+    final r = _result;
+    if (r == null) return;
+    final (rw, rh) = CutJob.orderRect(r.width, r.height, _slackMm);
+    downloadBytes(
+      SagWriter.write(
+        r.points,
+        rectWidth: rw,
+        rectHeight: rh,
+        padMm: _slackMm / 2,
+      ).codeUnits,
+      '$_fileBase.sag',
+      'application/octet-stream',
+    );
   }
 
   Future<void> _sendToTable() async {
@@ -1010,6 +1028,11 @@ class _MoldEditorState extends State<MoldEditor> {
                 onPressed: r == null ? null : _dxf,
                 icon: const Icon(Icons.download, size: 20),
                 label: const Text('DXF 1:1'),
+              ),
+              OutlinedButton.icon(
+                onPressed: r == null ? null : _sag,
+                icon: const Icon(Icons.download_outlined, size: 18),
+                label: const Text('SAG (em teste)'),
               ),
               FilledButton.tonalIcon(
                 onPressed: r == null ? null : _sendToTable,

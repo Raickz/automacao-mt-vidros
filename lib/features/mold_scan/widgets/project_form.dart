@@ -7,6 +7,7 @@ import '../services/cut_job.dart';
 import '../services/dxf_writer.dart';
 import '../services/homography.dart';
 import '../services/number_input.dart';
+import '../services/sag_writer.dart';
 import '../theme/mold_scan_colors.dart';
 import '../theme/mold_scan_theme.dart';
 
@@ -54,6 +55,29 @@ class ProjectData {
       ],
     );
   }
+
+  /// The shape file of the table chain (.sag), same frame as the DXF.
+  String sag(List<Point2D> contour) {
+    final xs = contour.map((p) => p.x), ys = contour.map((p) => p.y);
+    final (rw, rh) = CutJob.orderRect(
+      xs.reduce(max) - xs.reduce(min),
+      ys.reduce(max) - ys.reduce(min),
+      slackMm,
+    );
+    return SagWriter.write(
+      contour,
+      rectWidth: rw,
+      rectHeight: rh,
+      padMm: slackMm / 2,
+    );
+  }
+
+  String get sagFileName => SagWriter.fileName(
+    name: name.text,
+    order: order.text,
+    material: material.text,
+    thicknessMm: thicknessMm,
+  );
 
   String get fileName => DxfWriter.fileName(
     name: name.text,
