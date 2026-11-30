@@ -117,10 +117,13 @@ class QueueClient {
   /// Sends [job] (and the photo, if any) to the queue.
   static Future<void> send(TableJob job, {Uint8List? photo}) async {
     final token = await _token();
-    String? photoPath;
-    if (photo != null) {
-      final uid = _session()?['uid'];
-      photoPath = '$uid/${DateTime.now().millisecondsSinceEpoch}.png';
+    final uid = _session()?['uid'];
+    var photoPath = photo == null || uid is! String
+        ? null
+        : QueuedMold.safePhotoPath(
+            '$uid/${DateTime.now().millisecondsSinceEpoch}.png',
+          );
+    if (photo != null && photoPath != null) {
       final up = await _fetch(
         'POST',
         '/storage/v1/object/fotos/$photoPath',
@@ -138,7 +141,9 @@ class QueueClient {
       json: job.toRow(photoPath: photoPath),
       extra: {'Prefer': 'return=minimal'},
     );
-    if (r.status != 201) throw QueueException(r.error('Não foi possível enviar'));
+    if (r.status != 201) {
+      throw QueueException(r.error('Não foi possível enviar'));
+    }
   }
 
   static const _listColumns =
@@ -265,10 +270,14 @@ class _Reply {
 
   String error(String fallback) {
     final j = json;
-    final m = j is Map ? (j['message'] ?? j['msg'] ?? j['error_description']) : null;
+    final m = j is Map
+        ? (j['message'] ?? j['msg'] ?? j['error_description'])
+        : null;
     if (status == 401 || status == 403) {
       return '$fallback: sem permissão. Entre de novo.';
     }
-    return m is String && m.isNotEmpty ? '$fallback: $m' : '$fallback ($status).';
+    return m is String && m.isNotEmpty
+        ? '$fallback: $m'
+        : '$fallback ($status).';
   }
 }

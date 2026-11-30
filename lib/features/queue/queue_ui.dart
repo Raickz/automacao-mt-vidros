@@ -267,9 +267,8 @@ class _TableQueuePageState extends State<TableQueuePage> {
       await action();
     } on QueueException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busyId = null);
@@ -278,6 +277,31 @@ class _TableQueuePageState extends State<TableQueuePage> {
 
   Future<void> _download(QueuedMold m) => _run(m.id, () async {
     final dxf = await QueueClient.dxf(m.id);
+    final problem = m.dxfProblem(dxf);
+    if (problem != null) {
+      if (!mounted) return;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Confira antes de cortar'),
+          content: Text(
+            '$problem\n\nPeça ao vendedor para enviar o molde de novo. '
+            'Só baixe assim se tiver certeza da medida.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Não baixar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Baixar mesmo assim'),
+            ),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
     downloadBytes(dxf.codeUnits, m.fileName, 'application/dxf');
   });
 
@@ -290,16 +314,15 @@ class _TableQueuePageState extends State<TableQueuePage> {
     final bytes = await QueueClient.photo(m.photoPath!);
     if (!mounted) return;
     if (bytes == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Não consegui abrir a foto.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não consegui abrir a foto.')),
+      );
       return;
     }
     await showDialog<void>(
       context: context,
-      builder: (_) => Dialog(
-        child: InteractiveViewer(child: Image.memory(bytes)),
-      ),
+      builder: (_) =>
+          Dialog(child: InteractiveViewer(child: Image.memory(bytes))),
     );
   });
 
@@ -316,7 +339,10 @@ class _TableQueuePageState extends State<TableQueuePage> {
             const Text(
               'Os moldes enviados pelos vendedores aparecem aqui, com o pedido, o '
               'cliente e o arquivo DXF. Entre com o e-mail e a senha da fila.',
-              style: TextStyle(color: MoldScanColors.textSecondary, height: 1.4),
+              style: TextStyle(
+                color: MoldScanColors.textSecondary,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 18),
             QueueLoginForm(
@@ -335,7 +361,9 @@ class _TableQueuePageState extends State<TableQueuePage> {
       children: [
         Row(
           children: [
-            Expanded(child: Text('Fila da mesa', style: MoldScanType.headline(30))),
+            Expanded(
+              child: Text('Fila da mesa', style: MoldScanType.headline(30)),
+            ),
             IconButton(
               tooltip: 'Atualizar',
               onPressed: _loading ? null : _load,
