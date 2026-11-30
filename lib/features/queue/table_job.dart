@@ -128,19 +128,47 @@ class QueuedMold {
       heightMm: h.toDouble(),
       rectWidth: rw.round(),
       rectHeight: rh.round(),
-      photoPath: j['foto_path'] is String ? j['foto_path'] as String : null,
+      photoPath: safePhotoPath(j['foto_path']),
       status: MoldStatus.parse(j['status']),
     );
   }
 
+  /// [v] when it is a photo path the app itself makes (`<user id>/<ms>.png`),
+  /// else null. The path comes from the shared table and is put into the
+  /// storage URL: something like `../../rest/v1/...` would make the browser
+  /// call another endpoint with this user's login.
+  static String? safePhotoPath(Object? v) =>
+      v is String && RegExp(r'^[0-9A-Za-z-]{1,64}/\d{1,20}\.png$').hasMatch(v)
+      ? v
+      : null;
+
+  /// Why the DXF downloaded from the queue should not go to the table as is,
+  /// or null when it is fine: it must be a whole DXF (ends in EOF, plain
+  /// text, has the LINEs of the outline) and its outline must have the size
+  /// shown in the queue, within 1 mm. Catches a file cut short in transit or
+  /// a row edited by hand whose numbers no longer match the drawing.
+  String? dxfProblem(String dxf) {
+    final size = DxfWriter.lineExtents(dxf);
+    if (size == null) {
+      return 'O DXF deste molde está incompleto ou não é um DXF do app.';
+    }
+    if ((size.$1 - widthMm).abs() > 1 || (size.$2 - heightMm).abs() > 1) {
+      return 'O desenho do DXF mede ${size.$1.toStringAsFixed(0)} × '
+          '${size.$2.toStringAsFixed(0)} mm, mas a fila diz '
+          '${widthMm.toStringAsFixed(0)} × ${heightMm.toStringAsFixed(0)} mm.';
+    }
+    return null;
+  }
+
   /// `Pedido130918_Joao_Silva_1430x1980mm.dxf`
-  String get fileName => DxfWriter.fileName(
-    name: client.isEmpty ? 'molde' : client,
-    order: order,
-    material: '',
-    thicknessMm: null,
-  ).replaceFirst(
-    RegExp(r'\.dxf$'),
-    '_${widthMm.round()}x${heightMm.round()}mm.dxf',
-  );
+  String get fileName =>
+      DxfWriter.fileName(
+        name: client.isEmpty ? 'molde' : client,
+        order: order,
+        material: '',
+        thicknessMm: null,
+      ).replaceFirst(
+        RegExp(r'\.dxf$'),
+        '_${widthMm.round()}x${heightMm.round()}mm.dxf',
+      );
 }

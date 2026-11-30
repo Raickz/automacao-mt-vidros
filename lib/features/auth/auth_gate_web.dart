@@ -28,6 +28,7 @@ enum _View { activate, login }
 class _AuthGateState extends State<AuthGate> {
   final String? _device = AuthStore.deviceCode();
   String? _user; // logged in
+  bool _resuming = false; // checking the saved session's activation
   late _View _view = AuthStore.activations().isEmpty
       ? _View.activate
       : _View.login;
@@ -46,15 +47,36 @@ class _AuthGateState extends State<AuthGate> {
   void initState() {
     super.initState();
     final s = AuthStore.session();
-    if (s != null && _activationFor(s.$1) != null) _user = s.$1;
+    final resumed = s == null ? null : _activationFor(s.$1);
+    if (s != null && resumed != null) {
+      // The stored activation is checked again before the app opens: the
+      // session and the activation list are plain browser storage, and an
+      // activation typed in there by hand (never signed by the
+      // administrator) must not open the app.
+      _resuming = true;
+      AuthCrypto.isGenuine(resumed).then((ok) {
+        if (!mounted) return;
+        // Only the session goes: a check that failed for another reason
+        // (WebCrypto unavailable) must not erase a real activation.
+        if (!ok) AuthStore.endSession();
+        setState(() {
+          _resuming = false;
+          if (ok) _user = s.$1;
+        });
+      });
+    }
     // Activation link from the administrator: activate with one tap.
     final link = activationFromUrl(Uri.base);
     if (link != null) {
       // Out of the address bar and history, so it isn't shared by accident.
       try {
-        web.window.history.replaceState(null, '', Uri.base.removeFragment().toString());
+        web.window.history.replaceState(
+          null,
+          '',
+          Uri.base.removeFragment().toString(),
+        );
       } catch (_) {}
-      if (_user == null && _device != null) {
+      if (resumed == null && _device != null) {
         _token.text = link;
         _view = _View.activate;
         WidgetsBinding.instance.addPostFrameCallback((_) => _activate());
@@ -153,7 +175,9 @@ class _AuthGateState extends State<AuthGate> {
       return;
     }
     final rnd = Random.secure();
-    final salt = Uint8List.fromList([for (var i = 0; i < 16; i++) rnd.nextInt(256)]);
+    final salt = Uint8List.fromList([
+      for (var i = 0; i < 16; i++) rnd.nextInt(256),
+    ]);
     const iterations = 210000;
     final hash = await AuthCrypto.hashPassword(pass, salt, iterations);
     final token = sealLocalActivation(AuthCrypto.codeKey, {
@@ -239,6 +263,16 @@ class _AuthGateState extends State<AuthGate> {
         userName: a?.name ?? user,
         logout: _logout,
         child: widget.child,
+      );
+    }
+    if (_resuming) {
+      return Scaffold(
+        body: Center(
+          child: Semantics(
+            label: 'Conferindo o acesso',
+            child: CircularProgressIndicator(),
+          ),
+        ),
       );
     }
     return Scaffold(

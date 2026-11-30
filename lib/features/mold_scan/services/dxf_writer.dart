@@ -81,6 +81,52 @@ class DxfWriter {
 
   /// File name carrying what the operator needs at a glance, e.g.
   /// `Pedido130918_Porta_01_vidro_4mm.dxf`.
+  /// Width and height (mm) spanned by the LINE entities of [dxf], or null
+  /// when it is not a complete plain-text DXF: non-ASCII text, no final EOF,
+  /// fewer than 3 LINEs, or a coordinate that is not a finite number.
+  static (double, double)? lineExtents(String dxf) {
+    if (dxf.codeUnits.any(
+      (c) => c > 126 || (c < 32 && c != 10 && c != 13 && c != 9),
+    )) {
+      return null;
+    }
+    final lines = dxf.split(RegExp(r'\r?\n')).map((l) => l.trim()).toList();
+    while (lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+    if (lines.length < 2 ||
+        lines.last != 'EOF' ||
+        lines[lines.length - 2] != '0') {
+      return null;
+    }
+    var minX = double.infinity, maxX = -double.infinity;
+    var minY = double.infinity, maxY = -double.infinity;
+    var count = 0;
+    var inLine = false;
+    for (var i = 0; i + 1 < lines.length; i += 2) {
+      final code = int.tryParse(lines[i]);
+      if (code == null) return null;
+      final value = lines[i + 1];
+      if (code == 0) {
+        inLine = value == 'LINE';
+        if (inLine) count++;
+        continue;
+      }
+      if (!inLine || !const {10, 11, 20, 21}.contains(code)) continue;
+      final v = double.tryParse(value);
+      if (v == null || !v.isFinite) return null;
+      if (code == 10 || code == 11) {
+        minX = min(minX, v);
+        maxX = max(maxX, v);
+      } else {
+        minY = min(minY, v);
+        maxY = max(maxY, v);
+      }
+    }
+    if (count < 3 || !minX.isFinite || !minY.isFinite) return null;
+    return (maxX - minX, maxY - minY);
+  }
+
   static String fileName({
     required String name,
     String order = '',

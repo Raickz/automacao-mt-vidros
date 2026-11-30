@@ -137,7 +137,7 @@ class AuthStore {
         if (m is Map && m['n'] is int) count = m['n'] as int;
       }
       count++;
-      final wait = count < 5 ? 0 : (30 * (1 << (count - 5))).clamp(30, 900);
+      final wait = lockoutSeconds(count);
       _s.setItem(
         _failKey,
         jsonEncode({

@@ -143,4 +143,15 @@ void main() {
     expect(constantTimeEquals([1, 2, 3], [1, 2, 4]), isFalse);
     expect(constantTimeEquals([1, 2], [1, 2, 3]), isFalse);
   });
+
+  test('espera depois de senhas erradas cresce até 15 min e não volta a 30 s', () {
+    expect([for (var n = 1; n <= 4; n++) lockoutSeconds(n)], [0, 0, 0, 0]);
+    expect(lockoutSeconds(5), 30);
+    expect(lockoutSeconds(6), 60);
+    expect(lockoutSeconds(9), 480);
+    expect(lockoutSeconds(10), 900);
+    for (final n in [11, 35, 36, 37, 38, 64, 100000]) {
+      expect(lockoutSeconds(n), 900, reason: '$n tentativas');
+    }
+  });
 }

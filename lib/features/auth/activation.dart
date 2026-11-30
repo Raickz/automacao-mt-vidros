@@ -224,6 +224,17 @@ String? activationFromUrl(Uri url) {
 bool sameUser(String a, String b) =>
     a.trim().toLowerCase() == b.trim().toLowerCase();
 
+/// Seconds login stays locked after the [failures]-th wrong password in a
+/// row: none for the first 4, then 30 s, 1 min, 2 min... up to 15 min. The
+/// exponent is capped before shifting: in the browser `1 << 32` wraps to 1
+/// (and `1 << 31` is negative), which dropped the lock back to 30 s after
+/// 36 wrong passwords.
+int lockoutSeconds(int failures) {
+  if (failures < 5) return 0;
+  final step = min(failures - 5, 5); // 30 * 2^5 = 960 > 900
+  return min(30 * (1 << step), 900);
+}
+
 /// Compares two hashes in time independent of where they differ.
 bool constantTimeEquals(List<int> a, List<int> b) {
   if (a.length != b.length) return false;

@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/dxf_writer.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
 import 'package:mt_vidros_app/features/queue/table_job.dart';
 
 void main() {
@@ -58,5 +60,72 @@ void main() {
     expect(QueuedMold.fromJson('lixo'), isNull);
     expect(MoldStatus.parse('cortado'), MoldStatus.cut);
     expect(MoldStatus.parse('???'), MoldStatus.waiting);
+  });
+
+  QueuedMold row({Object? photo, double w = 700, double h = 250}) =>
+      QueuedMold.fromJson({
+        'id': 'abc',
+        'criado_em': '2026-11-28T15:30:00+00:00',
+        'largura_mm': w,
+        'altura_mm': h,
+        'ret_largura_mm': w + 100,
+        'ret_altura_mm': h + 100,
+        'foto_path': photo,
+      })!;
+
+  test('caminho da foto vindo da fila: só o formato que o app grava', () {
+    const ok = '3f2a9c1e-0b7d-4c55-9e3a-1d2b3c4d5e6f/1764340200000.png';
+    expect(row(photo: ok).photoPath, ok);
+    for (final bad in [
+      '../../../rest/v1/moldes?select=*',
+      'u/../../x.png',
+      'u/1.png?x=1',
+      '/abs/1.png',
+      'u/1.jpg',
+      'u%2F..%2F/1.png',
+      '',
+      42,
+    ]) {
+      expect(row(photo: bad).photoPath, isNull, reason: '$bad');
+    }
+  });
+
+  group('DXF baixado da fila é conferido antes de ir para a mesa', () {
+    final rect = [
+      const Point2D(0, 0),
+      const Point2D(700, 0),
+      const Point2D(700, 250),
+      const Point2D(0, 250),
+    ];
+    final dxf = DxfWriter.write(rect, padMm: 50, comments: ['Cliente: Joao']);
+
+    test('DXF do próprio app, com a medida da fila: passa', () {
+      final size = DxfWriter.lineExtents(dxf)!;
+      expect(size.$1, closeTo(700, 1e-9));
+      expect(size.$2, closeTo(250, 1e-9));
+      expect(row().dxfProblem(dxf), isNull);
+      expect(row().dxfProblem(dxf.replaceAll('\n', '\r\n')), isNull);
+    });
+
+    test('medida da fila diferente do desenho: avisa', () {
+      expect(row(w: 702).dxfProblem(dxf), contains('700'));
+      expect(row(h: 248.5).dxfProblem(dxf), isNotNull);
+      expect(row(w: 700.9).dxfProblem(dxf), isNull);
+    });
+
+    test('arquivo cortado, vazio, com NaN ou acento: avisa', () {
+      final cut = dxf.substring(0, dxf.length ~/ 2);
+      for (final bad in [
+        cut,
+        '',
+        '0\nEOF\n',
+        dxf.replaceFirst('750.000', 'NaN'),
+        dxf.replaceFirst('Joao', 'João'),
+        dxf.replaceFirst('10\n', 'xx\n'),
+      ]) {
+        expect(DxfWriter.lineExtents(bad), isNull);
+        expect(row().dxfProblem(bad), isNotNull);
+      }
+    });
   });
 }
