@@ -23,6 +23,7 @@ import '../services/web_download.dart';
 import '../theme/mold_scan_colors.dart';
 import '../theme/mold_scan_theme.dart';
 import 'project_form.dart';
+import 'shape_check.dart';
 
 /// Where an outline sits inside a box of [size] with [pad] around it.
 ({double k, double dx, double dy}) fitOutline(
@@ -447,27 +448,29 @@ class _MoldEditorState extends State<MoldEditor> {
     downloadBytes(_dxfText(r).codeUnits, '$_fileBase.dxf', 'application/dxf');
   }
 
+  String _sagText(MoldOutline r) {
+    final (rw, rh) = CutJob.orderRect(r.width, r.height, _slackMm);
+    return SagWriter.write(
+      r.points,
+      rectWidth: rw,
+      rectHeight: rh,
+      padMm: _slackMm / 2,
+    );
+  }
+
   /// The shape file of the table chain (.sag), same frame as the DXF.
-  void _sag() {
+  Future<void> _sag() async {
     final r = _result;
     if (r == null) return;
-    final (rw, rh) = CutJob.orderRect(r.width, r.height, _slackMm);
+    if (!await confirmShape(context, r.points) || !mounted) return;
     final code = SagWriter.newCode();
-    downloadBytes(
-      SagWriter.write(
-        r.points,
-        rectWidth: rw,
-        rectHeight: rh,
-        padMm: _slackMm / 2,
-      ).codeUnits,
-      '$code.sag',
-      'application/octet-stream',
-    );
+    downloadBytes(_sagText(r).codeUnits, '$code.sag', 'application/octet-stream');
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        duration: const Duration(seconds: 12),
+        duration: const Duration(seconds: 15),
         content: Text(
-          'Arquivo $code.sag. Ponha na pasta SHAPE e digite $code no campo Forma da peça no eCutter.',
+          'Arquivo $code.sag. Copie para a pasta SHAPE do PC do eCutter e digite '
+          '$code no campo Forma da peça.',
         ),
       ),
     );
@@ -484,6 +487,7 @@ class _MoldEditorState extends State<MoldEditor> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
       return;
     }
+    if (!await confirmShape(context, r.points) || !mounted) return;
     await sendToTable(
       context,
       TableJob(
@@ -497,6 +501,8 @@ class _MoldEditorState extends State<MoldEditor> {
         heightMm: r.height,
         slackMm: _slackMm,
         dxf: _dxfText(r),
+        sag: _sagText(r),
+        shapeCode: SagWriter.newCode(),
       ),
       photo: widget.photo,
     );
@@ -1034,19 +1040,19 @@ class _MoldEditorState extends State<MoldEditor> {
             runSpacing: 10,
             children: [
               FilledButton.icon(
-                onPressed: r == null ? null : _dxf,
-                icon: const Icon(Icons.download, size: 20),
-                label: const Text('DXF 1:1'),
-              ),
-              OutlinedButton.icon(
                 onPressed: r == null ? null : _sag,
-                icon: const Icon(Icons.download_outlined, size: 18),
-                label: const Text('SAG (em teste)'),
+                icon: const Icon(Icons.download, size: 20),
+                label: const Text('SAG (mesa)'),
               ),
               FilledButton.tonalIcon(
                 onPressed: r == null ? null : _sendToTable,
                 icon: const Icon(Icons.send_outlined, size: 18),
                 label: const Text('Enviar para a mesa'),
+              ),
+              OutlinedButton.icon(
+                onPressed: r == null ? null : _dxf,
+                icon: const Icon(Icons.download_outlined, size: 18),
+                label: const Text('DXF 1:1'),
               ),
               OutlinedButton.icon(
                 onPressed: r == null ? null : _svg,

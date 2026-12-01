@@ -134,13 +134,29 @@ class QueueClient {
       // The mold still goes without the picture if only that fails.
       if (up.status != 200) photoPath = null;
     }
-    final r = await _fetch(
+    final row = job.toRow(photoPath: photoPath);
+    var r = await _fetch(
       'POST',
       '/rest/v1/moldes',
       token: token,
-      json: job.toRow(photoPath: photoPath),
+      json: row,
       extra: {'Prefer': 'return=minimal'},
     );
+    // A database made before the SAG columns existed (admin/banco_schema.sql
+    // not run again yet) refuses them: send the mold the old way, without
+    // the SAG, so the queue keeps working.
+    if (r.status == 400 && r.mentionsNewColumns) {
+      row
+        ..remove('sag')
+        ..remove('codigo_forma');
+      r = await _fetch(
+        'POST',
+        '/rest/v1/moldes',
+        token: token,
+        json: row,
+        extra: {'Prefer': 'return=minimal'},
+      );
+    }
     if (r.status != 201) {
       throw QueueException(r.error('Não foi possível enviar'));
     }
@@ -148,16 +164,26 @@ class QueueClient {
 
   static const _listColumns =
       'id,criado_em,vendedor,pedido,cliente,referencia,material,espessura_mm,'
-      'largura_mm,altura_mm,ret_largura_mm,ret_altura_mm,foto_path,status';
+      'largura_mm,altura_mm,ret_largura_mm,ret_altura_mm,foto_path,'
+      'codigo_forma,status';
 
   static Future<List<QueuedMold>> list({MoldStatus? status}) async {
     final token = await _token();
     final filter = status == null ? '' : '&status=eq.${status.value}';
-    final r = await _fetch(
+    var r = await _fetch(
       'GET',
       '/rest/v1/moldes?select=$_listColumns&order=criado_em.desc&limit=100$filter',
       token: token,
     );
+    if (r.status == 400 && r.mentionsNewColumns) {
+      // Database without the SAG columns yet: list it the old way.
+      r = await _fetch(
+        'GET',
+        '/rest/v1/moldes?select=${_listColumns.replaceFirst('codigo_forma,', '')}'
+        '&order=criado_em.desc&limit=100$filter',
+        token: token,
+      );
+    }
     final body = r.json;
     if (r.status != 200 || body is! List) {
       throw QueueException(r.error('Não foi possível carregar a fila'));
@@ -184,6 +210,23 @@ class QueueClient {
       throw QueueException(r.error('Não foi possível baixar o DXF'));
     }
     return (body.first as Map)['dxf'] as String;
+  }
+
+  /// The .sag text of a queued mold (null for molds sent before it existed).
+  static Future<String?> sag(String id) async {
+    final token = await _token();
+    final r = await _fetch(
+      'GET',
+      '/rest/v1/moldes?id=eq.${Uri.encodeQueryComponent(id)}&select=sag',
+      token: token,
+    );
+    final body = r.json;
+    if (r.status != 200 || body is! List) {
+      throw QueueException(r.error('Não foi possível baixar o SAG'));
+    }
+    if (body.isEmpty || body.first is! Map) return null;
+    final s = (body.first as Map)['sag'];
+    return s is String && s.isNotEmpty ? s : null;
   }
 
   static Future<void> setStatus(String id, MoldStatus status) async {
@@ -266,6 +309,12 @@ class _Reply {
     } catch (_) {
       return null;
     }
+  }
+
+  /// The reply says the database has no `sag` / `codigo_forma` column.
+  bool get mentionsNewColumns {
+    final t = utf8.decode(bytes, allowMalformed: true);
+    return t.contains('codigo_forma') || t.contains("'sag'") || t.contains('.sag');
   }
 
   String error(String fallback) {

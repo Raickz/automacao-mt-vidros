@@ -1,6 +1,9 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/dxf_writer.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/sag_writer.dart';
 import 'package:mt_vidros_app/features/queue/table_job.dart';
 
 void main() {
@@ -15,6 +18,8 @@ void main() {
     heightMm: 1980.2,
     slackMm: 100,
     dxf: '0\nEOF\n',
+    sag: '  1.000 1.000\r\n',
+    shapeCode: '6A3F1C20',
   );
 
   test('pedido e cliente são obrigatórios para enviar', () {
@@ -33,6 +38,8 @@ void main() {
     expect(r['folga_mm'], 100);
     expect(r['foto_path'], 'u/1.png');
     expect(r['dxf'], '0\nEOF\n');
+    expect(r['sag'], '  1.000 1.000\r\n');
+    expect(r['codigo_forma'], '6A3F1C20');
   });
 
   test('lê a linha devolvida pelo banco e recusa a incompleta', () {
@@ -62,7 +69,12 @@ void main() {
     expect(MoldStatus.parse('???'), MoldStatus.waiting);
   });
 
-  QueuedMold row({Object? photo, double w = 700, double h = 250}) =>
+  QueuedMold row({
+    Object? photo,
+    double w = 700,
+    double h = 250,
+    Object? code = '6A3F1C20',
+  }) =>
       QueuedMold.fromJson({
         'id': 'abc',
         'criado_em': '2026-11-28T15:30:00+00:00',
@@ -71,6 +83,7 @@ void main() {
         'ret_largura_mm': w + 100,
         'ret_altura_mm': h + 100,
         'foto_path': photo,
+        'codigo_forma': code,
       })!;
 
   test('caminho da foto vindo da fila: só o formato que o app grava', () {
@@ -88,6 +101,76 @@ void main() {
     ]) {
       expect(row(photo: bad).photoPath, isNull, reason: '$bad');
     }
+  });
+
+  test('código da forma vindo da fila: só 8 hexadecimais maiúsculos', () {
+    expect(row().shapeCode, '6A3F1C20');
+    expect(row().sagFileName, '6A3F1C20.sag');
+    for (final bad in [
+      '../../x',
+      '6a3f1c20', // lower case: never made by the app
+      '6A3F1C2',
+      '6A3F1C200',
+      'GGGGGGGG',
+      '6A3F1C20.sag',
+      '',
+      7,
+      null,
+    ]) {
+      expect(row(code: bad).shapeCode, isNull, reason: '$bad');
+      expect(row(code: bad).sagFileName, isNull);
+    }
+  });
+
+  group('SAG baixado da fila é conferido antes de ir para a mesa', () {
+    final shape = [
+      const Point2D(0, 0),
+      const Point2D(700, 0),
+      const Point2D(700, 250),
+      const Point2D(0, 250),
+    ];
+    final sag = SagWriter.write(
+      shape,
+      rectWidth: 800,
+      rectHeight: 350,
+      padMm: 50,
+    );
+
+    test('SAG do próprio app, com as medidas da fila: passa', () {
+      expect(row().sagProblem(sag), isNull);
+      expect(row().sagProblem(sag.replaceAll('\r\n', '\n')), isNull);
+    });
+
+    test('medida ou retângulo diferente da fila: avisa', () {
+      expect(row(w: 702).sagProblem(sag), contains('700'));
+      expect(row(h: 252.5).sagProblem(sag), isNotNull);
+      expect(row(w: 700.9).sagProblem(sag), isNull);
+      final other = SagWriter.write(shape, rectWidth: 900, rectHeight: 350);
+      expect(row().sagProblem(other), contains('retângulo'));
+    });
+
+    test('arquivo cortado, vazio ou que não é SAG: avisa', () {
+      for (final bad in [
+        sag.substring(0, sag.length ~/ 2),
+        '',
+        'qualquer coisa',
+        sag.replaceAll('G1X', 'G9X'),
+      ]) {
+        expect(row().sagProblem(bad), isNotNull, reason: bad);
+      }
+    });
+
+    test('SAG com arcos (molde redondo) também passa', () {
+      final circle = [
+        for (var k = 0; k < 600; k++)
+          Point2D(
+            300 + 300 * cos(2 * pi * k / 600),
+            300 + 300 * sin(2 * pi * k / 600),
+          ),
+      ];
+      final s = SagWriter.write(circle, rectWidth: 700, rectHeight: 700, padMm: 50);
+      expect(row(w: 600, h: 600).sagProblem(s), isNull);
+    });
   });
 
   group('DXF baixado da fila é conferido antes de ir para a mesa', () {
