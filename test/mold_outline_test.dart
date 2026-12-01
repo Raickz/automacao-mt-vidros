@@ -263,6 +263,37 @@ void main() {
       expect((a.y - b.y).abs(), greaterThan(100));
     });
 
+    test('borda ondulada por foto ruim: o editor alarga a tolerância sozinho', () {
+      // 1500 x 700 with +-7 mm waves (period ~90 mm) on the long edges.
+      final pts = <Point2D>[];
+      for (var x = 0; x < 1500; x++) {
+        pts.add(Point2D(x.toDouble(), 7 * sin(x / 14.0)));
+      }
+      for (var y = 0; y < 700; y++) {
+        pts.add(Point2D(1500, y.toDouble()));
+      }
+      for (var x = 1500; x > 0; x--) {
+        pts.add(Point2D(x.toDouble(), 700 + 7 * sin(x / 14.0)));
+      }
+      for (var y = 700; y > 0; y--) {
+        pts.add(Point2D(0, y.toDouble()));
+      }
+      final raw = MoldOutline(pts);
+      final plain = raw.regularized(); // 5 mm: keeps the waves as curves
+      final auto = raw.styled(regular: true);
+      expect(plain.wobble, greaterThan(10));
+      expect(auto.wobble, lessThan(plain.wobble));
+      expect(auto.points.length, lessThan(plain.points.length));
+    });
+
+    test('contorno limpo não é mexido pela tolerância automática', () {
+      final clean = MoldOutline(rectWithBump(height: 0));
+      expect(
+        clean.styled(regular: true).points.length,
+        clean.regularized().points.length,
+      );
+    });
+
     test('entrada para dentro (como um recorte) não é apagada', () {
       final pts = rectWithBump()
           .map((p) => Point2D(p.x, p.y < 0 ? -p.y : p.y))
