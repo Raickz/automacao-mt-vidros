@@ -139,6 +139,8 @@ principal do celular: com lente ultra-wide ou zoom o desconto sai menos exato.
 ## Arquivo SAG (em teste)
 
 Além do DXF, o app gera o `.sag`: o arquivo de forma que o WGglass/eCutter/Edit-Way usam
-(`C:\trajetoria CNC\SHAPE`). É texto: retângulo do pedido no cabeçalho e o contorno como retas
-(`G`, `G1`). O cabeçalho foi conferido com um `.sag` real da loja. **Ainda não foi testado no
-eCutter nem na mesa**: testar primeiro num vidro de sobra e sem mexer nos arquivos reais.
+(`C:	rajetoria CNC\SHAPE`). É texto: retângulo do pedido no cabeçalho e o contorno como retas
+(`G`, `G1`). O cabeçalho foi conferido com um `.sag` real da loja. O eCutter já leu e desenhou um
+`.sag` do app. O arquivo sai com nome de **8 caracteres hexadecimais** (como `00050AF0`), que é o
+que se digita no campo "Forma" da peça: nomes longos são cortados quando o plano é salvo.
+**Ainda não foi testado na mesa**: testar primeiro num vidro de sobra.

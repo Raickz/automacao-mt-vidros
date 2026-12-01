@@ -452,6 +452,7 @@ class _MoldEditorState extends State<MoldEditor> {
     final r = _result;
     if (r == null) return;
     final (rw, rh) = CutJob.orderRect(r.width, r.height, _slackMm);
+    final code = SagWriter.newCode();
     downloadBytes(
       SagWriter.write(
         r.points,
@@ -459,8 +460,16 @@ class _MoldEditorState extends State<MoldEditor> {
         rectHeight: rh,
         padMm: _slackMm / 2,
       ).codeUnits,
-      '$_fileBase.sag',
+      '$code.sag',
       'application/octet-stream',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 12),
+        content: Text(
+          'Arquivo $code.sag. Ponha na pasta SHAPE e digite $code no campo Forma da peça no eCutter.',
+        ),
+      ),
     );
   }
 
