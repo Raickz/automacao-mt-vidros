@@ -207,6 +207,27 @@ class MoldOutline {
     return bestArea < base * 0.997 ? best : 0;
   }
 
+  /// How many times the outline bends one way and then the other at small
+  /// angles (a few degrees per 6 mm): a wavy edge has many, a polygon, a
+  /// circle or a smooth curve almost none. Corners (big turns) are not
+  /// counted.
+  int get wobble {
+    final r = resampled(stepMm: 6).points;
+    final n = r.length;
+    if (n < 8) return 0;
+    var flips = 0, last = 0;
+    for (var i = 0; i < n; i++) {
+      final a = r[(i - 1 + n) % n], b = r[i], c = r[(i + 1) % n];
+      final v1x = b.x - a.x, v1y = b.y - a.y, v2x = c.x - b.x, v2y = c.y - b.y;
+      final turn = atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y) * 180 / pi;
+      if (turn.abs() < 1.5 || turn.abs() > 25) continue;
+      final side = turn > 0 ? 1 : -1;
+      if (last != 0 && side != last) flips++;
+      last = side;
+    }
+    return flips;
+  }
+
   /// Same outline with points every [stepMm] along its length.
   MoldOutline resampled({double stepMm = 1}) {
     final out = <Point2D>[];
@@ -241,7 +262,25 @@ class MoldOutline {
     bool simplify = false,
   }) {
     var o = this;
-    if (regular) o = o.regularized(straightToleranceMm: straightToleranceMm);
+    if (regular) {
+      o = o.regularized(straightToleranceMm: straightToleranceMm);
+      // A rough photo (mottled floor, frayed edge) leaves the edges wavy at
+      // the default tolerance. Widen it, up to 15 mm, only while the result
+      // still wobbles: a clean outline is never touched.
+      if (straightToleranceMm == 5 && o.wobble > _wobbleMax) {
+        // The calmest candidate wins; on a tie, the one with fewer points.
+        var best = o, bestScore = o.wobble * 100000 + o.points.length;
+        for (final tol in const [10.0, 15.0]) {
+          final w = regularized(straightToleranceMm: tol);
+          final score = w.wobble * 100000 + w.points.length;
+          if (score < bestScore) {
+            best = w;
+            bestScore = score;
+          }
+        }
+        o = best;
+      }
+    }
     if (smooth) o = o.smoothed();
     if (simplify) o = o.simplified();
     return o;
@@ -598,6 +637,9 @@ class MoldOutline {
     ]);
   }
 }
+
+/// Wobble above which [MoldOutline.styled] widens the straight tolerance.
+const _wobbleMax = 10;
 
 /// Tallest bump (or dent) on a straight edge that [MoldOutline.regularized]
 /// treats as a shadow or stain and straightens out, in mm.
