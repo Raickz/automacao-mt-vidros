@@ -203,6 +203,10 @@ class MoldEditor extends StatefulWidget {
   final String client;
   final String reference;
 
+  /// Size written in the sales order, to compare with the measured piece.
+  final double? expectedW;
+  final double? expectedH;
+
   /// The photo of the scan (shown to the table with the mold), if any.
   final Uint8List? photo;
   final double slackMm;
@@ -221,6 +225,8 @@ class MoldEditor extends StatefulWidget {
     this.order = '',
     this.client = '',
     this.reference = '',
+    this.expectedW,
+    this.expectedH,
     this.photo,
     this.slackMm = CutJob.defaultSlackMm,
   });
@@ -462,7 +468,15 @@ class _MoldEditorState extends State<MoldEditor> {
   Future<void> _sag() async {
     final r = _result;
     if (r == null) return;
-    if (!await confirmShape(context, r.points) || !mounted) return;
+    if (!await confirmShape(
+          context,
+          r.points,
+          expectedW: widget.expectedW,
+          expectedH: widget.expectedH,
+        ) ||
+        !mounted) {
+      return;
+    }
     final code = SagWriter.newCode();
     downloadBytes(_sagText(r).codeUnits, '$code.sag', 'application/octet-stream');
     ScaffoldMessenger.of(context).showSnackBar(
@@ -487,7 +501,15 @@ class _MoldEditorState extends State<MoldEditor> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
       return;
     }
-    if (!await confirmShape(context, r.points) || !mounted) return;
+    if (!await confirmShape(
+          context,
+          r.points,
+          expectedW: widget.expectedW,
+          expectedH: widget.expectedH,
+        ) ||
+        !mounted) {
+      return;
+    }
     await sendToTable(
       context,
       TableJob(

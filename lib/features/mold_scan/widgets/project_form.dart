@@ -24,6 +24,10 @@ class ProjectData {
   final instructions = TextEditingController();
   final slack = TextEditingController(text: '100');
 
+  /// Size written in the sales order (optional), to compare with the photo.
+  final expW = TextEditingController();
+  final expH = TextEditingController();
+
   double? get thicknessMm => parseDecimal(thickness.text);
 
   /// Total extra glass of the order rectangle (width and height), in mm.
@@ -85,6 +89,8 @@ class ProjectData {
     client.dispose();
     reference.dispose();
     slack.dispose();
+    expW.dispose();
+    expH.dispose();
     material.dispose();
     thickness.dispose();
     instructions.dispose();
@@ -148,6 +154,31 @@ class ProjectFields extends StatelessWidget {
                 decoration: const InputDecoration(
                   labelText: 'Espessura do molde (mm)',
                   helperText: 'Do molde, não do vidro',
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: data.expW,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Medida do pedido: largura (mm)',
+                  helperText: 'Opcional: o app compara com a foto',
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: data.expH,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Medida do pedido: altura (mm)',
                 ),
               ),
             ),
