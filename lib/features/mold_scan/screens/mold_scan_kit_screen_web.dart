@@ -16,6 +16,7 @@ import '../theme/mold_scan_colors.dart';
 import '../theme/mold_scan_theme.dart';
 import '../widgets/mold_ui.dart';
 import '../widgets/project_form.dart';
+import '../services/size_check.dart';
 import '../widgets/shape_check.dart';
 import '../services/mold_outline.dart';
 import 'mold_library_page.dart';
@@ -310,7 +311,15 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
       return;
     }
     final shown = _shown(contour);
-    if (!await confirmShape(context, shown) || !mounted) return;
+    if (!await confirmShape(
+          context,
+          shown,
+          expectedW: SizeCheck.parse(_project.expW.text),
+          expectedH: SizeCheck.parse(_project.expH.text),
+        ) ||
+        !mounted) {
+      return;
+    }
     final xs = shown.map((p) => p.x), ys = shown.map((p) => p.y);
     await sendToTable(
       context,
@@ -336,7 +345,15 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
     final contour = _contour;
     if (contour == null) return;
     final shown = _shown(contour);
-    if (!await confirmShape(context, shown) || !mounted) return;
+    if (!await confirmShape(
+          context,
+          shown,
+          expectedW: SizeCheck.parse(_project.expW.text),
+          expectedH: SizeCheck.parse(_project.expH.text),
+        ) ||
+        !mounted) {
+      return;
+    }
     final code = SagWriter.newCode();
     downloadBytes(
       _project.sag(shown).codeUnits,
@@ -507,6 +524,8 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                         initialName: _project.name.text.trim(),
                         order: _project.order.text.trim(),
                         client: _project.client.text.trim(),
+                        expectedW: SizeCheck.parse(_project.expW.text),
+                        expectedH: SizeCheck.parse(_project.expH.text),
                         reference: _project.reference.text.trim(),
                         photo: _preview,
                         slackMm: _project.slackMm,
@@ -796,6 +815,33 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                 warnings: _warnings,
                 note: _resultNote(contour, shown),
               );
+            },
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              _project.expW,
+              _project.expH,
+              _project.thickness,
+            ]),
+            builder: (context, _) {
+              final shown = _shown(contour);
+              final xs = shown.map((p) => p.x), ys = shown.map((p) => p.y);
+              final p = SizeCheck.problem(
+                w: xs.reduce(max) - xs.reduce(min),
+                h: ys.reduce(max) - ys.reduce(min),
+                expW: SizeCheck.parse(_project.expW.text),
+                expH: SizeCheck.parse(_project.expH.text),
+              );
+              return p == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Notice(
+                        color: MoldScanColors.warning,
+                        icon: Icons.straighten,
+                        messages: [p],
+                      ),
+                    );
             },
           ),
           const SizedBox(height: 16),
