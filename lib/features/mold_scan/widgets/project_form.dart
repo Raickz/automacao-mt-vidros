@@ -72,13 +72,6 @@ class ProjectData {
     );
   }
 
-  String get sagFileName => SagWriter.fileName(
-    name: name.text,
-    order: order.text,
-    material: material.text,
-    thicknessMm: thicknessMm,
-  );
-
   String get fileName => DxfWriter.fileName(
     name: name.text,
     order: order.text,

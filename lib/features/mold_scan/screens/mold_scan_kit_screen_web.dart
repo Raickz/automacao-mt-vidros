@@ -10,6 +10,7 @@ import '../services/homography.dart';
 // Deferred: package:pdf only loads when the markers PDF is asked for.
 import '../services/mold_board_pdf_builder.dart' deferred as board_pdf;
 import '../services/mold_scan_service_web.dart';
+import '../services/sag_writer.dart';
 import '../services/web_download.dart';
 import '../theme/mold_scan_colors.dart';
 import '../theme/mold_scan_theme.dart';
@@ -330,10 +331,19 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
   void _downloadSag() {
     final contour = _contour;
     if (contour == null) return;
+    final code = SagWriter.newCode();
     downloadBytes(
       _project.sag(_shown(contour)).codeUnits,
-      _project.sagFileName,
+      '$code.sag',
       'application/octet-stream',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 12),
+        content: Text(
+          'Arquivo $code.sag. Ponha na pasta SHAPE e digite $code no campo Forma da peça no eCutter.',
+        ),
+      ),
     );
   }
 

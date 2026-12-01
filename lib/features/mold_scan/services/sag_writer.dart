@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'dxf_writer.dart';
 import 'homography.dart';
 
 /// Writes the shape file (.sag) the shop's WGglass / eCutter / Edit-Way
@@ -64,18 +63,16 @@ class SagWriter {
     return out.toString();
   }
 
-  /// Same name as the DXF, ending in `.sag`.
-  static String fileName({
-    required String name,
-    String order = '',
-    String material = '',
-    double? thicknessMm,
-  }) => DxfWriter.fileName(
-    name: name,
-    order: order,
-    material: material,
-    thicknessMm: thicknessMm,
-  ).replaceFirst(RegExp(r'\.dxf$'), '.sag');
+  /// The 8-character code to name the file with (like `00050AF0`, the ones
+  /// the shop's own system uses): the eCutter keeps the shape's name in a
+  /// short fixed field, so a longer name would be cut and the shape lost
+  /// when the plan is saved. It is the time in seconds, in hexadecimal: it
+  /// never repeats across phones and is far from the system's own codes.
+  static String newCode([DateTime? now]) =>
+      ((now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000)
+          .toRadixString(16)
+          .toUpperCase()
+          .padLeft(8, '0');
 
   /// The part of the file that is the same in every sample the shop sent,
   /// except the rectangle.

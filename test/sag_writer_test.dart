@@ -57,11 +57,13 @@ void main() {
     );
   });
 
-  test('nome do arquivo: mesmo do DXF, com .sag', () {
-    expect(
-      SagWriter.fileName(name: 'Espelho', order: '130918', thicknessMm: 4),
-      'Pedido130918_Espelho_4mm.sag',
-    );
+  test('código do arquivo: 8 caracteres hexadecimais, muda a cada segundo', () {
+    final a = SagWriter.newCode(DateTime.utc(2026, 12, 1, 12));
+    final b = SagWriter.newCode(DateTime.utc(2026, 12, 1, 12, 0, 1));
+    expect(a, matches(RegExp(r'^[0-9A-F]{8}$')));
+    expect(b, matches(RegExp(r'^[0-9A-F]{8}$')));
+    expect(a, isNot(b));
+    expect(SagWriter.newCode(), matches(RegExp(r'^[0-9A-F]{8}$')));
   });
 
   // Local check against a real file from the shop: set SAG_SAMPLE to its path.
