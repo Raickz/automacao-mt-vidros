@@ -275,33 +275,59 @@ class _TableQueuePageState extends State<TableQueuePage> {
     }
   }
 
+  /// Asks, with the problem spelled out, whether to go on with a file that
+  /// did not pass the check. True: download anyway.
+  Future<bool> _confirmProblem(String problem) async {
+    if (!mounted) return false;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confira antes de cortar'),
+        content: Text(
+          '$problem\n\nPeça ao vendedor para enviar o molde de novo. '
+          'Só baixe assim se tiver certeza da medida.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Não baixar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Baixar mesmo assim'),
+          ),
+        ],
+      ),
+    );
+    return go == true;
+  }
+
+  Future<void> _downloadSag(QueuedMold m) => _run(m.id, () async {
+    final sag = await QueueClient.sag(m.id);
+    if (sag == null) {
+      throw const QueueException(
+        'Este molde foi enviado sem o SAG. Peça ao vendedor para enviar de novo.',
+      );
+    }
+    final problem = m.sagProblem(sag);
+    if (problem != null && !await _confirmProblem(problem)) return;
+    downloadBytes(sag.codeUnits, m.sagFileName ?? 'molde.sag', 'application/octet-stream');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 15),
+        content: Text(
+          'Copie ${m.sagFileName} para a pasta SHAPE do PC do eCutter e digite '
+          '${m.shapeCode} no campo Forma da peça do pedido ${m.order}.',
+        ),
+      ),
+    );
+  });
+
   Future<void> _download(QueuedMold m) => _run(m.id, () async {
     final dxf = await QueueClient.dxf(m.id);
     final problem = m.dxfProblem(dxf);
-    if (problem != null) {
-      if (!mounted) return;
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Confira antes de cortar'),
-          content: Text(
-            '$problem\n\nPeça ao vendedor para enviar o molde de novo. '
-            'Só baixe assim se tiver certeza da medida.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Não baixar'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Baixar mesmo assim'),
-            ),
-          ],
-        ),
-      );
-      if (go != true) return;
-    }
+    if (problem != null && !await _confirmProblem(problem)) return;
     downloadBytes(dxf.codeUnits, m.fileName, 'application/dxf');
   });
 
@@ -383,6 +409,8 @@ class _TableQueuePageState extends State<TableQueuePage> {
           style: const TextStyle(color: MoldScanColors.textSecondary),
         ),
         const SizedBox(height: 14),
+        const _HowToCard(),
+        const SizedBox(height: 14),
         SegmentedButton<MoldStatus?>(
           showSelectedIcon: false,
           segments: const [
@@ -423,6 +451,7 @@ class _TableQueuePageState extends State<TableQueuePage> {
                 mold: m,
                 busy: _busyId == m.id,
                 onDownload: () => _download(m),
+                onDownloadSag: m.shapeCode == null ? null : () => _downloadSag(m),
                 onPhoto: m.photoPath == null ? null : () => _photo(m),
                 onStatus: (s) => _setStatus(m, s),
               ),
@@ -436,6 +465,7 @@ class _MoldCard extends StatelessWidget {
   final QueuedMold mold;
   final bool busy;
   final VoidCallback onDownload;
+  final VoidCallback? onDownloadSag;
   final VoidCallback? onPhoto;
   final ValueChanged<MoldStatus> onStatus;
 
@@ -443,6 +473,7 @@ class _MoldCard extends StatelessWidget {
     required this.mold,
     required this.busy,
     required this.onDownload,
+    required this.onDownloadSag,
     required this.onPhoto,
     required this.onStatus,
   });
@@ -507,6 +538,18 @@ class _MoldCard extends StatelessWidget {
             'Vendedor ${m.seller}  ·  ${_date(m.createdAt)}',
             style: const TextStyle(color: MoldScanColors.textSecondary),
           ),
+          if (m.shapeCode != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Text(
+                  'Código da forma  ',
+                  style: TextStyle(color: MoldScanColors.textSecondary),
+                ),
+                SelectableText(m.shapeCode!, style: MoldScanType.readout(24)),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           if (busy)
             const LinearProgressIndicator()
@@ -515,11 +558,24 @@ class _MoldCard extends StatelessWidget {
               spacing: 10,
               runSpacing: 8,
               children: [
-                FilledButton.icon(
-                  onPressed: onDownload,
-                  icon: const Icon(Icons.download, size: 20),
-                  label: const Text('Baixar DXF'),
-                ),
+                if (onDownloadSag != null)
+                  FilledButton.icon(
+                    onPressed: onDownloadSag,
+                    icon: const Icon(Icons.download, size: 20),
+                    label: const Text('Baixar SAG (mesa)'),
+                  ),
+                if (onDownloadSag != null)
+                  OutlinedButton.icon(
+                    onPressed: onDownload,
+                    icon: const Icon(Icons.download_outlined, size: 18),
+                    label: const Text('DXF'),
+                  )
+                else
+                  FilledButton.icon(
+                    onPressed: onDownload,
+                    icon: const Icon(Icons.download, size: 20),
+                    label: const Text('Baixar DXF'),
+                  ),
                 if (onPhoto != null)
                   OutlinedButton.icon(
                     onPressed: onPhoto,
@@ -543,4 +599,38 @@ class _MoldCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The steps from a mold in this list to the cut, for whoever is at the
+/// eCutter and the table.
+class _HowToCard extends StatelessWidget {
+  const _HowToCard();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: MoldScanColors.surface,
+      borderRadius: BorderRadius.circular(4),
+      border: Border.all(color: MoldScanColors.border),
+    ),
+    child: const ExpansionTile(
+      title: Text('Como levar o molde para a mesa'),
+      childrenPadding: EdgeInsets.fromLTRB(16, 0, 16, 14),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '1. Toque em "Baixar SAG (mesa)" no molde.\n'
+          '2. No PC do eCutter, copie o arquivo (nome de 8 caracteres) para a pasta '
+          r'C:\trajetoria CNC\SHAPE'
+          '.\n'
+          '3. No eCutter, na peça do pedido, digite o código da forma no campo "Forma".\n'
+          '4. Otimize e use "Transmitir" (não "Salvar"): é o que gera o arquivo '
+          '.r01 da mesa.\n'
+          '5. No Edit-Way, abra o .r01 e confira o desenho antes de cortar.\n'
+          '6. Depois do corte, volte aqui e toque em "Marcar como cortado".',
+          style: TextStyle(color: MoldScanColors.textSecondary, height: 1.5),
+        ),
+      ],
+    ),
+  );
 }

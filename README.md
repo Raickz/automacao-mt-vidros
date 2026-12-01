@@ -33,14 +33,16 @@ na chapa. No DXF a origem 0,0 é o canto desse retângulo, então o molde cai de
 
 ## Fila da mesa (vendedor → PC da mesa)
 
-O botão **Enviar para a mesa** (resultado e editor) manda o DXF, a foto e os dados (pedido, cliente,
-referência, vendedor do login, retângulo) para uma fila na nuvem (Supabase, região São Paulo). A aba
-**Mesa** lista os moldes: baixar o DXF, ver a foto e marcar como cortado. Pedido e cliente são obrigatórios.
+O botão **Enviar para a mesa** (resultado e editor) manda o **SAG** (com o código de 8 caracteres), o DXF,
+a foto e os dados (pedido, cliente, referência, vendedor do login, retângulo) para uma fila na nuvem
+(Supabase, região São Paulo). A aba **Mesa** lista os moldes: **baixar o SAG** (principal), baixar o DXF,
+ver a foto e marcar como cortado, com um passo a passo até a mesa. Pedido e cliente são obrigatórios.
 
 - Cada pessoa entra na fila com um e-mail e senha criados no painel do Supabase (cadastro aberto desligado).
   A chave `sb_publishable_…` no código é pública por desenho; quem decide o acesso são as regras do banco
-  (`admin/banco_schema.sql`, fora do repositório: não leva chaves, mas é dado de configuração da loja).
-- O app não apaga nada da fila; só cria moldes e muda o status.
+  (`supabase/schema.sql`: tabela, regras de acesso e limites; **rodar de novo no SQL Editor a cada versão**).
+- O app não apaga nada da fila; só cria moldes e muda o andamento (status, cortado em/por). Cada pessoa só
+  grava fotos na própria pasta. Se o SQL novo ainda não foi rodado, o envio e a lista funcionam sem o SAG.
 
 ## Como usar
 
@@ -136,11 +138,21 @@ O DXF foi lido com a biblioteca `ezdxf`, mas ainda não foi aberto no software d
 da lente do celular não é corrigida, e a distância da câmera (para descontar a espessura) assume a lente
 principal do celular: com lente ultra-wide ou zoom o desconto sai menos exato.
 
-## Arquivo SAG (em teste)
+## Arquivo SAG (principal para a mesa)
 
-Além do DXF, o app gera o `.sag`: o arquivo de forma que o WGglass/eCutter/Edit-Way usam
-(`C:	rajetoria CNC\SHAPE`). É texto: retângulo do pedido no cabeçalho e o contorno como retas
-(`G`, `G1`). O cabeçalho foi conferido com um `.sag` real da loja. O eCutter já leu e desenhou um
-`.sag` do app. O arquivo sai com nome de **8 caracteres hexadecimais** (como `00050AF0`), que é o
-que se digita no campo "Forma" da peça: nomes longos são cortados quando o plano é salvo.
-**Ainda não foi testado na mesa**: testar primeiro num vidro de sobra.
+O arquivo principal é o `.sag`: a forma que o WGglass/eCutter/Edit-Way usam (pasta
+`C:\trajetoria CNC\SHAPE`, no PC do eCutter). É texto: o retângulo do pedido no cabeçalho e o contorno
+como o CAD desenha, **reta longa = uma linha (`G1`) e curva = arco (`G2`/`G3`)**, a 0,03 mm (retas) e
+0,12 mm (arcos) do contorno medido, anti-horário, fechando no ponto inicial. O cabeçalho é idêntico ao
+de um `.sag` real da loja (teste local com `SAG_SAMPLE`), e `SagReader` lê o arquivo de volta nos testes.
+
+- **Nome de 8 caracteres hexadecimais** (como `00050AF0`): é o que se digita no campo "Forma" da peça no
+  eCutter. O `.r01` guarda só 8 caracteres, então nome longo é cortado e a forma se perde.
+- **Caminho testado na loja:** app → `.sag` na pasta `SHAPE` → código no campo "Forma" → **Transmitir**
+  (não "Salvar": o `.optsln` o Edit-Way não abre) → `.r01` → Edit-Way. O desenho chegou à mesa.
+- Antes de baixar ou enviar, o app confere o contorno (se cruza, se é minúsculo, se as bordas estão
+  onduladas) e pergunta se quer seguir. Na fila, o SAG baixado é conferido contra as medidas do pedido.
+- As bordas quase retas (até 2°) ficam exatamente na horizontal/vertical; se a foto deixa as bordas onduladas,
+  o editor alarga o "desvio aceito como reta" (5 → 10/15 mm) sozinho. Calombo curto para fora numa borda reta
+  (sombra do piso) é absorvido; recorte para dentro nunca é apagado.
+- **Ainda não foi cortado numa mesa de verdade**: testar primeiro num vidro de sobra.

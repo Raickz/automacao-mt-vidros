@@ -16,6 +16,7 @@ import '../theme/mold_scan_colors.dart';
 import '../theme/mold_scan_theme.dart';
 import '../widgets/mold_ui.dart';
 import '../widgets/project_form.dart';
+import '../widgets/shape_check.dart';
 import '../services/mold_outline.dart';
 import 'mold_library_page.dart';
 import '../services/mold_store.dart';
@@ -309,6 +310,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
       return;
     }
     final shown = _shown(contour);
+    if (!await confirmShape(context, shown) || !mounted) return;
     final xs = shown.map((p) => p.x), ys = shown.map((p) => p.y);
     await sendToTable(
       context,
@@ -323,25 +325,30 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
         heightMm: ys.reduce(max) - ys.reduce(min),
         slackMm: _project.slackMm,
         dxf: _project.dxf(shown),
+        sag: _project.sag(shown),
+        shapeCode: SagWriter.newCode(),
       ),
       photo: _preview,
     );
   }
 
-  void _downloadSag() {
+  Future<void> _downloadSag() async {
     final contour = _contour;
     if (contour == null) return;
+    final shown = _shown(contour);
+    if (!await confirmShape(context, shown) || !mounted) return;
     final code = SagWriter.newCode();
     downloadBytes(
-      _project.sag(_shown(contour)).codeUnits,
+      _project.sag(shown).codeUnits,
       '$code.sag',
       'application/octet-stream',
     );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        duration: const Duration(seconds: 12),
+        duration: const Duration(seconds: 15),
         content: Text(
-          'Arquivo $code.sag. Ponha na pasta SHAPE e digite $code no campo Forma da peça no eCutter.',
+          'Arquivo $code.sag. Copie para a pasta SHAPE do PC do eCutter e digite '
+          '$code no campo Forma da peça.',
         ),
       ),
     );
@@ -812,9 +819,9 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: _downloadDxf,
+              onPressed: _downloadSag,
               icon: const Icon(Icons.download, size: 20),
-              label: const Text('Baixar DXF'),
+              label: const Text('Baixar SAG (mesa)'),
             ),
           ),
           const SizedBox(height: 10),
@@ -830,9 +837,9 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: _downloadSag,
+              onPressed: _downloadDxf,
               icon: const Icon(Icons.download_outlined, size: 18),
-              label: const Text('Baixar SAG (em teste)'),
+              label: const Text('Baixar DXF'),
             ),
           ),
           const SizedBox(height: 10),

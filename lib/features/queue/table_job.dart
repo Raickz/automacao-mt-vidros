@@ -1,5 +1,8 @@
 import '../mold_scan/services/cut_job.dart';
+import 'dart:math';
+
 import '../mold_scan/services/dxf_writer.dart';
+import '../mold_scan/services/sag_reader.dart';
 
 /// A mold sent from the counter to the cutting table's queue.
 class TableJob {
@@ -14,6 +17,11 @@ class TableJob {
   final double slackMm;
   final String dxf;
 
+  /// The shape file for the table (.sag) and its 8-character code: what the
+  /// operator copies into the SHAPE folder and types in the eCutter.
+  final String sag;
+  final String shapeCode;
+
   const TableJob({
     required this.seller,
     required this.order,
@@ -25,6 +33,8 @@ class TableJob {
     required this.heightMm,
     required this.slackMm,
     required this.dxf,
+    required this.sag,
+    required this.shapeCode,
   });
 
   /// Why this can't be sent yet, or null. The table needs to know whose
@@ -51,6 +61,8 @@ class TableJob {
     'ret_largura_mm': rect.$1,
     'ret_altura_mm': rect.$2,
     'dxf': dxf,
+    'sag': sag,
+    'codigo_forma': shapeCode,
     'foto_path': photoPath,
   };
 }
@@ -85,6 +97,9 @@ class QueuedMold {
   final int rectWidth;
   final int rectHeight;
   final String? photoPath;
+
+  /// The 8-character code of the .sag (null for molds sent before it).
+  final String? shapeCode;
   final MoldStatus status;
 
   const QueuedMold({
@@ -101,6 +116,7 @@ class QueuedMold {
     required this.rectWidth,
     required this.rectHeight,
     required this.photoPath,
+    required this.shapeCode,
     required this.status,
   });
 
@@ -129,6 +145,7 @@ class QueuedMold {
       rectWidth: rw.round(),
       rectHeight: rh.round(),
       photoPath: safePhotoPath(j['foto_path']),
+      shapeCode: safeShapeCode(j['codigo_forma']),
       status: MoldStatus.parse(j['status']),
     );
   }
@@ -141,6 +158,49 @@ class QueuedMold {
       v is String && RegExp(r'^[0-9A-Za-z-]{1,64}/\d{1,20}\.png$').hasMatch(v)
       ? v
       : null;
+
+  /// [v] when it is a shape code the app itself makes (8 hexadecimal
+  /// characters), else null: it becomes a file name on the table's PC.
+  static String? safeShapeCode(Object? v) =>
+      v is String && RegExp(r'^[0-9A-F]{8}$').hasMatch(v) ? v : null;
+
+  /// `6A3F1C20.sag`, or null for a mold with no shape file.
+  String? get sagFileName => shapeCode == null ? null : '$shapeCode.sag';
+
+  /// Why the SAG downloaded from the queue should not go to the table as is,
+  /// or null when it is fine: it must read back as a .sag, with one closed
+  /// outline whose size is the one shown in the queue (within 1 mm) inside
+  /// the order rectangle shown (within 1 mm).
+  String? sagProblem(String sag) {
+    final shape = SagReader.parse(sag);
+    if (shape == null) {
+      return 'O SAG deste molde está incompleto ou não é um SAG do app.';
+    }
+    final rings = shape.contours();
+    if (rings.length != 1 || rings.single.length < 4) {
+      return 'O SAG deste molde não tem um único contorno.';
+    }
+    final r = rings.single;
+    if ((r.first.x - r.last.x).abs() > 0.01 ||
+        (r.first.y - r.last.y).abs() > 0.01) {
+      return 'O contorno do SAG não fecha.';
+    }
+    final xs = r.map((p) => p.x), ys = r.map((p) => p.y);
+    final w = xs.reduce(max) - xs.reduce(min);
+    final h = ys.reduce(max) - ys.reduce(min);
+    if ((w - widthMm).abs() > 1 || (h - heightMm).abs() > 1) {
+      return 'O desenho do SAG mede ${w.toStringAsFixed(0)} × '
+          '${h.toStringAsFixed(0)} mm, mas a fila diz '
+          '${widthMm.toStringAsFixed(0)} × ${heightMm.toStringAsFixed(0)} mm.';
+    }
+    if ((shape.width - rectWidth).abs() > 1 ||
+        (shape.height - rectHeight).abs() > 1) {
+      return 'O retângulo do SAG (${shape.width.toStringAsFixed(0)} × '
+          '${shape.height.toStringAsFixed(0)}) não é o da fila '
+          '($rectWidth × $rectHeight).';
+    }
+    return null;
+  }
 
   /// Why the DXF downloaded from the queue should not go to the table as is,
   /// or null when it is fine: it must be a whole DXF (ends in EOF, plain
