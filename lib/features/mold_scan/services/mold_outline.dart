@@ -542,7 +542,60 @@ class MoldOutline {
       );
       out.addAll(curve.sublist(1, curve.length - 1));
     }
-    return out.length < 3 ? this : MoldOutline(out);
+    return out.length < 3 ? this : MoldOutline(out).squared();
+  }
+
+  /// Long edges that are within [toleranceDeg] of horizontal or vertical
+  /// become exactly horizontal or vertical. A photo leaves a straight edge
+  /// 0.3-0.7 degrees off (noise, perspective); the cutting table runs each
+  /// such slope as a small kink, and the shape looks crooked. Every vertex
+  /// joined by a horizontal edge gets the same Y, every one joined by a
+  /// vertical edge the same X (their average). Curves (edges shorter than
+  /// [minEdgeMm]) and really slanted edges are not touched.
+  MoldOutline squared({double toleranceDeg = 2, double minEdgeMm = 40}) {
+    final p = points, n = p.length;
+    if (n < 4) return this;
+    final tol = tan(toleranceDeg * pi / 180);
+    final yPar = List<int>.generate(n, (i) => i);
+    final xPar = List<int>.generate(n, (i) => i);
+    int find(List<int> par, int i) {
+      while (par[i] != i) {
+        par[i] = par[par[i]];
+        i = par[i];
+      }
+      return i;
+    }
+
+    var any = false;
+    for (var i = 0; i < n; i++) {
+      final j = (i + 1) % n;
+      final dx = p[j].x - p[i].x, dy = p[j].y - p[i].y;
+      if (sqrt(dx * dx + dy * dy) < minEdgeMm) continue;
+      if (dy.abs() <= dx.abs() * tol) {
+        yPar[find(yPar, i)] = find(yPar, j); // horizontal: same Y
+        any = true;
+      } else if (dx.abs() <= dy.abs() * tol) {
+        xPar[find(xPar, i)] = find(xPar, j); // vertical: same X
+        any = true;
+      }
+    }
+    if (!any) return this;
+    final sumY = <int, double>{}, cntY = <int, int>{};
+    final sumX = <int, double>{}, cntX = <int, int>{};
+    for (var i = 0; i < n; i++) {
+      final ry = find(yPar, i), rx = find(xPar, i);
+      sumY[ry] = (sumY[ry] ?? 0) + p[i].y;
+      cntY[ry] = (cntY[ry] ?? 0) + 1;
+      sumX[rx] = (sumX[rx] ?? 0) + p[i].x;
+      cntX[rx] = (cntX[rx] ?? 0) + 1;
+    }
+    return MoldOutline([
+      for (var i = 0; i < n; i++)
+        Point2D(
+          sumX[find(xPar, i)]! / cntX[find(xPar, i)]!,
+          sumY[find(yPar, i)]! / cntY[find(yPar, i)]!,
+        ),
+    ]);
   }
 }
 

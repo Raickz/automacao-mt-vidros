@@ -223,6 +223,46 @@ void main() {
       expect(r.height, closeTo(500, 1.0));
     });
 
+    test('bordas quase retas ficam exatamente na horizontal e na vertical', () {
+      // The outline the eCutter kept for the shop's test mold (130227),
+      // edges 0.4-0.7 degrees off the axes.
+      const raw = [
+        Point2D(50, 52.77),
+        Point2D(53.68, 380.52),
+        Point2D(342.75, 382.72),
+        Point2D(343.38, 566.53),
+        Point2D(621.87, 567.95),
+        Point2D(624.99, 763.65),
+        Point2D(1723.63, 771.8),
+        Point2D(1730.7, 50),
+      ];
+      final r = MoldOutline(raw).regularized();
+      final p = r.points;
+      expect(p.length, 8);
+      for (var i = 0; i < p.length; i++) {
+        final a = p[i], b = p[(i + 1) % p.length];
+        expect(
+          (a.x - b.x).abs() < 1e-9 || (a.y - b.y).abs() < 1e-9,
+          isTrue,
+          reason: 'edge $i is slanted: $a -> $b',
+        );
+      }
+      expect(r.width, closeTo(1678, 8)); // size kept to within the average
+      expect(r.height, closeTo(721, 8));
+    });
+
+    test('borda realmente inclinada (10°) não é endireitada', () {
+      const slanted = [
+        Point2D(0, 0),
+        Point2D(1000, 0),
+        Point2D(1000, 500),
+        Point2D(0, 500 + 176.3), // a 10 degree slope at the bottom
+      ];
+      final r = MoldOutline(slanted).squared();
+      final a = r.points[2], b = r.points[3];
+      expect((a.y - b.y).abs(), greaterThan(100));
+    });
+
     test('entrada para dentro (como um recorte) não é apagada', () {
       final pts = rectWithBump()
           .map((p) => Point2D(p.x, p.y < 0 ? -p.y : p.y))
