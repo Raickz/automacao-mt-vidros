@@ -11,6 +11,7 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
+| 2026-12-03 | Média (peça trocada na mesa) | Código da forma (`.sag`) é a hora em segundos: dois celulares no mesmo segundo geram o mesmo código e na pasta SHAPE um arquivo apaga o outro. A fila já aponta o repetido; falta índice único em `codigo_forma` no banco + nova tentativa no app (precisa rodar o SQL de novo). | `services/sag_writer.dart`, `supabase/schema.sql` |
 | 2026-11-30 | Média (segurança, decisão do dono) | Sessão e código do aparelho são texto no localStorage: quem copia uma ativação verdadeira e o código do aparelho para outro navegador e escreve a sessão à mão entra sem senha. Sem servidor não há como fechar; alternativa: abrir o app com o login do Supabase. | `lib/features/auth/` |
 | 2026-11-30 | Informativo | Regras do banco da fila (`admin/banco_schema.sql`) ficam fora do repositório: conferir no Supabase que o RLS não deixa um usuário apagar ou reescrever moldes de outro. | Supabase |
 | 2026-11-26 | Baixa (precisão) | O contorno bruto (tela de resultado e "Baixar DXF" direto) sai ~1 mm maior por lado por causa dos degraus de pixel. O editor já usa as retas ajustadas. Falta decidir se o DXF direto passa a usá-las também. Desde o #10 o "Enviar para a mesa" da tela de resultado também manda o contorno bruto. | `services/contour_extractor.dart`, `screens/mold_scan_kit_screen_web.dart` |
@@ -30,3 +31,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 - [2026-11-30](2026-11-30.md) — login: sessão salva só abre o app com ativação de assinatura válida; trava
   de senha errada não volta a 30 s; fila da mesa: caminho da foto validado e DXF conferido (completo e com a
   medida da fila) antes de ir para o eCutter.
+- [2026-12-03](2026-12-03.md) — SAG: cantos de polígono pequeno não viram mais arco (~3 mm para fora);
+  bordas retas: borda fora de esquadro de verdade (mais de 12 mm de desnível) não é mais endireitada; fila
+  da mesa avisa código de forma repetido.
