@@ -311,7 +311,11 @@ class _TableQueuePageState extends State<TableQueuePage> {
     }
     final problem = m.sagProblem(sag);
     if (problem != null && !await _confirmProblem(problem)) return;
-    downloadBytes(sag.codeUnits, m.sagFileName ?? 'molde.sag', 'application/octet-stream');
+    downloadBytes(
+      sag.codeUnits,
+      m.sagFileName ?? 'molde.sag',
+      'application/octet-stream',
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -382,6 +386,9 @@ class _TableQueuePageState extends State<TableQueuePage> {
       );
     }
     final items = _items;
+    final repeated = items == null
+        ? const <String>{}
+        : QueuedMold.repeatedCodes(items);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -449,9 +456,12 @@ class _TableQueuePageState extends State<TableQueuePage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: _MoldCard(
                 mold: m,
+                codeRepeated: repeated.contains(m.shapeCode),
                 busy: _busyId == m.id,
                 onDownload: () => _download(m),
-                onDownloadSag: m.shapeCode == null ? null : () => _downloadSag(m),
+                onDownloadSag: m.shapeCode == null
+                    ? null
+                    : () => _downloadSag(m),
                 onPhoto: m.photoPath == null ? null : () => _photo(m),
                 onStatus: (s) => _setStatus(m, s),
               ),
@@ -463,6 +473,9 @@ class _TableQueuePageState extends State<TableQueuePage> {
 
 class _MoldCard extends StatelessWidget {
   final QueuedMold mold;
+
+  /// Another mold in the list has the same shape code.
+  final bool codeRepeated;
   final bool busy;
   final VoidCallback onDownload;
   final VoidCallback? onDownloadSag;
@@ -471,6 +484,7 @@ class _MoldCard extends StatelessWidget {
 
   const _MoldCard({
     required this.mold,
+    this.codeRepeated = false,
     required this.busy,
     required this.onDownload,
     required this.onDownloadSag,
@@ -549,6 +563,19 @@ class _MoldCard extends StatelessWidget {
                 SelectableText(m.shapeCode!, style: MoldScanType.readout(24)),
               ],
             ),
+            if (codeRepeated)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'Atenção: outro molde desta lista tem o mesmo código. Na '
+                  'pasta SHAPE um arquivo apaga o outro: corte um de cada vez '
+                  'e baixe o SAG de novo logo antes de cortar.',
+                  style: TextStyle(
+                    color: MoldScanColors.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
           ],
           const SizedBox(height: 12),
           if (busy)

@@ -263,6 +263,23 @@ void main() {
       expect((a.y - b.y).abs(), greaterThan(100));
     });
 
+    test('parede fora de esquadro (1,2° em 1,5 m) não é endireitada', () {
+      // Nicho fora de esquadro: o lado de cima sobe 31 mm em 1500 mm. Antes
+      // ele virava horizontal e cada ponta andava ~16 mm sem aviso.
+      const niche = [
+        Point2D(0, 31.4),
+        Point2D(1500, 0),
+        Point2D(1500, 800),
+        Point2D(0, 800),
+      ];
+      final r = MoldOutline(niche).squared();
+      expect(r.points[0].y, closeTo(31.4, 1e-9));
+      expect(r.points[1].y, closeTo(0, 1e-9));
+      // Os lados que estão no esquadro continuam endireitados.
+      expect(r.points[2].y, r.points[3].y);
+      expect(r.points[1].x, r.points[2].x);
+    });
+
     test('borda ondulada por foto ruim: o editor alarga a tolerância sozinho', () {
       // 1500 x 700 with +-7 mm waves (period ~90 mm) on the long edges.
       final pts = <Point2D>[];

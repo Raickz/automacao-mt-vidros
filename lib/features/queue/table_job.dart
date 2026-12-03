@@ -1,4 +1,5 @@
 import '../mold_scan/services/cut_job.dart';
+
 import 'dart:math';
 
 import '../mold_scan/services/dxf_writer.dart';
@@ -163,6 +164,19 @@ class QueuedMold {
   /// characters), else null: it becomes a file name on the table's PC.
   static String? safeShapeCode(Object? v) =>
       v is String && RegExp(r'^[0-9A-F]{8}$').hasMatch(v) ? v : null;
+
+  /// The shape codes used by more than one of [molds]. The code is the time
+  /// in seconds, so two phones sending in the same second get the same one;
+  /// on the table's PC the second file would overwrite the first in the
+  /// SHAPE folder and the eCutter would cut the wrong piece.
+  static Set<String> repeatedCodes(Iterable<QueuedMold> molds) {
+    final seen = <String>{}, repeated = <String>{};
+    for (final m in molds) {
+      final c = m.shapeCode;
+      if (c != null && !seen.add(c)) repeated.add(c);
+    }
+    return repeated;
+  }
 
   /// `6A3F1C20.sag`, or null for a mold with no shape file.
   String? get sagFileName => shapeCode == null ? null : '$shapeCode.sag';

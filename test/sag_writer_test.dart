@@ -291,4 +291,28 @@ void main() {
     final back = _roundTrip(shape, pad: 10);
     expect(back.length, 6);
   });
+
+  test('octógono pequeno continua octógono (cantos não viram arco)', () {
+    // Lado de 30 mm: os 8 cantos ficam todos num círculo, mas entre eles a
+    // peça é reta. Um arco por esses cantos sairia até ~3 mm para fora.
+    const rc = 30 / (2 * 0.38268343236508984); // raio do círculo dos cantos
+    final oct = [
+      for (var k = 0; k < 8; k++)
+        Point2D(
+          100 + rc * cos(pi / 8 + k * pi / 4),
+          100 + rc * sin(pi / 8 + k * pi / 4),
+        ),
+    ];
+    final s = SagWriter.write(oct, rectWidth: 200, rectHeight: 200);
+    final prims = SagReader.parse(s)!.primitives;
+    expect(prims.where((p) => p.kind >= 2), isEmpty);
+    final ring = SagReader.parse(s)!.contours().single;
+    final minX = oct.map((p) => p.x).reduce(min);
+    final maxY = oct.map((p) => p.y).reduce(max);
+    final edge = <Point2D>[...oct.map((p) => Point2D(p.x - minX, maxY - p.y))];
+    edge.add(edge.first);
+    for (final p in ring) {
+      expect(_distToRing(p, edge), lessThan(0.2));
+    }
+  });
 }

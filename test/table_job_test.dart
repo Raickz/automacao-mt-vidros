@@ -42,6 +42,27 @@ void main() {
     expect(r['codigo_forma'], '6A3F1C20');
   });
 
+  test('código da forma repetido na fila é apontado (dois celulares no mesmo segundo)', () {
+    QueuedMold mold(String id, String? code) => QueuedMold.fromJson({
+      'id': id,
+      'criado_em': '2026-12-03T10:00:00+00:00',
+      'largura_mm': 500,
+      'altura_mm': 300,
+      'ret_largura_mm': 600,
+      'ret_altura_mm': 400,
+      'codigo_forma': code,
+    })!;
+    final list = [
+      mold('a', '6A3F1C20'),
+      mold('b', '6A3F1C21'),
+      mold('c', '6A3F1C20'),
+      mold('d', null),
+      mold('e', null),
+    ];
+    expect(QueuedMold.repeatedCodes(list), {'6A3F1C20'});
+    expect(QueuedMold.repeatedCodes(list.sublist(0, 2)), isEmpty);
+  });
+
   test('lê a linha devolvida pelo banco e recusa a incompleta', () {
     final m = QueuedMold.fromJson({
       'id': 'abc',
@@ -74,17 +95,16 @@ void main() {
     double w = 700,
     double h = 250,
     Object? code = '6A3F1C20',
-  }) =>
-      QueuedMold.fromJson({
-        'id': 'abc',
-        'criado_em': '2026-11-28T15:30:00+00:00',
-        'largura_mm': w,
-        'altura_mm': h,
-        'ret_largura_mm': w + 100,
-        'ret_altura_mm': h + 100,
-        'foto_path': photo,
-        'codigo_forma': code,
-      })!;
+  }) => QueuedMold.fromJson({
+    'id': 'abc',
+    'criado_em': '2026-11-28T15:30:00+00:00',
+    'largura_mm': w,
+    'altura_mm': h,
+    'ret_largura_mm': w + 100,
+    'ret_altura_mm': h + 100,
+    'foto_path': photo,
+    'codigo_forma': code,
+  })!;
 
   test('caminho da foto vindo da fila: só o formato que o app grava', () {
     const ok = '3f2a9c1e-0b7d-4c55-9e3a-1d2b3c4d5e6f/1764340200000.png';
@@ -168,7 +188,12 @@ void main() {
             300 + 300 * sin(2 * pi * k / 600),
           ),
       ];
-      final s = SagWriter.write(circle, rectWidth: 700, rectHeight: 700, padMm: 50);
+      final s = SagWriter.write(
+        circle,
+        rectWidth: 700,
+        rectHeight: 700,
+        padMm: 50,
+      );
       expect(row(w: 600, h: 600).sagProblem(s), isNull);
     });
   });

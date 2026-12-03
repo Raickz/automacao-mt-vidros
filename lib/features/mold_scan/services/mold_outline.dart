@@ -590,8 +590,15 @@ class MoldOutline {
   /// such slope as a small kink, and the shape looks crooked. Every vertex
   /// joined by a horizontal edge gets the same Y, every one joined by a
   /// vertical edge the same X (their average). Curves (edges shorter than
-  /// [minEdgeMm]) and really slanted edges are not touched.
-  MoldOutline squared({double toleranceDeg = 2, double minEdgeMm = 40}) {
+  /// [minEdgeMm]) and really slanted edges are not touched, nor is an edge
+  /// that climbs more than [maxRiseMm] end to end: that is a wall or niche
+  /// out of square (1° over 1 m is 17 mm), which the mold is there to copy.
+  /// Squaring it would move each end by half the climb, without warning.
+  MoldOutline squared({
+    double toleranceDeg = 2,
+    double minEdgeMm = 40,
+    double maxRiseMm = 12,
+  }) {
     final p = points, n = p.length;
     if (n < 4) return this;
     final tol = tan(toleranceDeg * pi / 180);
@@ -610,10 +617,10 @@ class MoldOutline {
       final j = (i + 1) % n;
       final dx = p[j].x - p[i].x, dy = p[j].y - p[i].y;
       if (sqrt(dx * dx + dy * dy) < minEdgeMm) continue;
-      if (dy.abs() <= dx.abs() * tol) {
+      if (dy.abs() <= dx.abs() * tol && dy.abs() <= maxRiseMm) {
         yPar[find(yPar, i)] = find(yPar, j); // horizontal: same Y
         any = true;
-      } else if (dx.abs() <= dy.abs() * tol) {
+      } else if (dx.abs() <= dy.abs() * tol && dx.abs() <= maxRiseMm) {
         xPar[find(xPar, i)] = find(xPar, j); // vertical: same X
         any = true;
       }
