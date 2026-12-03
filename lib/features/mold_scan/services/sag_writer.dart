@@ -324,6 +324,14 @@ class SagWriter {
     for (final q in p) {
       if ((_dist(c, q) - r).abs() > arcToleranceMm) return null;
     }
+    // Between two points the outline is the straight chord, not the circle:
+    // the corners of a small regular polygon (an octagon of 30 mm sides) all
+    // sit on one circle, but an arc through them would bulge ~3 mm out of
+    // every side. The middle of each chord must be on the circle too.
+    for (var k = 0; k + 1 < n; k++) {
+      final m = Point2D((p[k].x + p[k + 1].x) / 2, (p[k].y + p[k + 1].y) / 2);
+      if ((_dist(c, m) - r).abs() > arcToleranceMm) return null;
+    }
     // Direction and sweep from the angles of consecutive points.
     var sweep = 0.0;
     final steps = <double>[];
