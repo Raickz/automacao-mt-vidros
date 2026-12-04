@@ -207,6 +207,132 @@ class MoldOutline {
     return bestArea < base * 0.997 ? best : 0;
   }
 
+  /// The exact circle (or ellipse) the points trace, when they trace one:
+  /// null otherwise. Fitted by least squares on the principal axes, dropping
+  /// the points that stick out (a shadow, a reflection) and refitting; kept
+  /// only when EVERY point is within 3% of the radius of the result, which a
+  /// rounded rectangle, a polygon or an organic outline never is. Axes within
+  /// 1.2% of each other give a circle. The result is sampled every ~2 mm.
+  ({MoldOutline outline, double a, double b})? _ellipseFit(
+    List<Point2D> pts, {
+    bool forceCircle = false,
+  }) {
+    final n = pts.length;
+    if (n < 60) return null;
+    var mx = 0.0, my = 0.0;
+    for (final p in pts) {
+      mx += p.x;
+      my += p.y;
+    }
+    mx /= n;
+    my /= n;
+    var sxx = 0.0, sxy = 0.0, syy = 0.0;
+    for (final p in pts) {
+      sxx += (p.x - mx) * (p.x - mx);
+      sxy += (p.x - mx) * (p.y - my);
+      syy += (p.y - my) * (p.y - my);
+    }
+    final theta = 0.5 * atan2(2 * sxy, sxx - syy);
+    final ct = cos(theta), st = sin(theta);
+    // Principal frame: u along the long axis.
+    final u = [for (final p in pts) (p.x - mx) * ct + (p.y - my) * st];
+    final v = [for (final p in pts) -(p.x - mx) * st + (p.y - my) * ct];
+
+    // A*u^2 + B*v^2 + C*u + D*v = 1 on the kept points (least squares).
+    List<double>? solve(List<bool> keep) {
+      final m = List.generate(4, (_) => List<double>.filled(5, 0));
+      for (var i = 0; i < n; i++) {
+        if (!keep[i]) continue;
+        final row = [u[i] * u[i], v[i] * v[i], u[i], v[i]];
+        for (var r = 0; r < 4; r++) {
+          for (var c = 0; c < 4; c++) {
+            m[r][c] += row[r] * row[c];
+          }
+          m[r][4] += row[r];
+        }
+      }
+      for (var c = 0; c < 4; c++) {
+        var piv = c;
+        for (var r = c + 1; r < 4; r++) {
+          if (m[r][c].abs() > m[piv][c].abs()) piv = r;
+        }
+        if (m[piv][c].abs() < 1e-18) return null;
+        final tmp = m[c];
+        m[c] = m[piv];
+        m[piv] = tmp;
+        for (var r = 0; r < 4; r++) {
+          if (r == c) continue;
+          final f = m[r][c] / m[c][c];
+          for (var k = c; k < 5; k++) {
+            m[r][k] -= f * m[c][k];
+          }
+        }
+      }
+      return [for (var r = 0; r < 4; r++) m[r][4] / m[r][r]];
+    }
+
+    // Centre, semi-axes from the coefficients (null when not an ellipse).
+    ({double p, double q, double a, double b})? shape(List<double> k) {
+      final aa = k[0], bb = k[1];
+      if (aa <= 0 || bb <= 0) return null;
+      final p = -k[2] / (2 * aa), q = -k[3] / (2 * bb);
+      final kk = 1 + aa * p * p + bb * q * q;
+      if (kk <= 0) return null;
+      return (p: p, q: q, a: sqrt(kk / aa), b: sqrt(kk / bb));
+    }
+
+    double dev(({double p, double q, double a, double b}) e, int i) =>
+        sqrt(pow((u[i] - e.p) / e.a, 2) + pow((v[i] - e.q) / e.b, 2)) - 1;
+
+    var keep = List<bool>.filled(n, true);
+    ({double p, double q, double a, double b})? e;
+    for (var pass = 0; pass < 6; pass++) {
+      final k = solve(keep);
+      if (k == null) return null;
+      e = shape(k);
+      if (e == null) return null;
+      final d = [for (var i = 0; i < n; i++) dev(e, i).abs()];
+      final sorted = [...d]..sort();
+      final med = sorted[n ~/ 2];
+      final limit = max(0.004, 3 * med);
+      keep = [for (var i = 0; i < n; i++) d[i] <= limit];
+      if (keep.where((x) => x).length < 0.7 * n) return null;
+    }
+    final k = solve(keep);
+    if (k == null) return null;
+    e = shape(k);
+    if (e == null) return null;
+    for (var i = 0; i < n; i++) {
+      if (dev(e, i).abs() > 0.03) return null;
+    }
+    final fitA = max(e.a, e.b), fitB = min(e.a, e.b);
+    var a = e.a, b = e.b;
+    if (forceCircle || (a - b).abs() / max(a, b) < 0.012) {
+      a = b = (a + b) / 2;
+    }
+    if (a < 5 || b < 5) return null;
+    final perimeter = pi * (3 * (a + b) - sqrt((3 * a + b) * (a + 3 * b)));
+    final steps = max(180, min(4000, (perimeter / 2).ceil()));
+    // Back from the principal frame.
+    final outline = MoldOutline([
+      for (var i = 0; i < steps; i++)
+        () {
+          final t = 2 * pi * i / steps;
+          final uu = e!.p + a * cos(t), vv = e.q + b * sin(t);
+          return Point2D(mx + uu * ct - vv * st, my + uu * st + vv * ct);
+        }(),
+    ]);
+    return (outline: outline, a: fitA, b: fitB);
+  }
+
+  /// The semi-axes (long, short) of the ellipse this outline traces, or null
+  /// when it is not one. A circle photographed with a slightly off scale on
+  /// one diagonal shows up here as axes a few percent apart.
+  ({double a, double b})? get ovalAxes {
+    final f = _ellipseFit(resampled().points);
+    return f == null ? null : (a: f.a, b: f.b);
+  }
+
   /// How many times the outline bends one way and then the other at small
   /// angles (a few degrees per 6 mm): a wavy edge has many, a polygon, a
   /// circle or a smooth curve almost none. Corners (big turns) are not
@@ -260,10 +386,14 @@ class MoldOutline {
     double straightToleranceMm = 5,
     bool smooth = false,
     bool simplify = false,
+    bool circle = false,
   }) {
     var o = this;
     if (regular) {
-      o = o.regularized(straightToleranceMm: straightToleranceMm);
+      o = o.regularized(
+        straightToleranceMm: straightToleranceMm,
+        circle: circle,
+      );
       // A rough photo (mottled floor, frayed edge) leaves the edges wavy at
       // the default tolerance. Widen it, up to 15 mm, only while the result
       // still wobbles: a clean outline is never touched.
@@ -303,11 +433,16 @@ class MoldOutline {
     double spanMm = 15,
     double straightToleranceMm = 5,
     double smoothMm = 12,
+    bool circle = false,
   }) {
     final dense = resampled().points;
     final n = dense.length;
     final l = spanMm.round();
     if (n < 4 * l) return this;
+    // A round or oval mold is an exact circle or ellipse in the glass: the
+    // photo's bumps (a shadow, a reflection, a joint) must not be cut.
+    final ideal = _ellipseFit(dense, forceCircle: circle);
+    if (ideal != null) return ideal.outline;
     Point2D at(int i) => dense[((i % n) + n) % n];
 
     // Turning angle at every point, over +-l points.
