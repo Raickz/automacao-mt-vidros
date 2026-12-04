@@ -10,6 +10,7 @@ import 'background_model.dart';
 import 'board_marker_detector.dart';
 import 'camera_pose.dart';
 import 'contour_extractor.dart';
+import 'hole_detector.dart';
 import 'homography.dart';
 import 'image_rectifier.dart';
 import 'marker_scale.dart';
@@ -25,6 +26,9 @@ class MoldScanException implements Exception {
 
 class MoldScanResult {
   final List<Point2D> contourMm;
+
+  /// Round holes marked on the mold with marker, in the contour's frame.
+  final List<Hole> holes;
   final List<String> warnings;
 
   /// The flattened (top-down) board photo with the detected contour drawn on
@@ -43,6 +47,7 @@ class MoldScanResult {
 
   const MoldScanResult({
     required this.contourMm,
+    this.holes = const [],
     required this.board,
     this.warnings = const [],
     this.previewPng,
@@ -328,11 +333,19 @@ class MoldScanPipeline {
     final taper = _taperWarning(contour);
     if (taper != null) warnings.add(taper);
 
+    // Rings of marker on the mold are the holes (tap, sink).
+    final holes = HoleDetector.detect(
+      image: rectified,
+      contourMm: contour,
+      pixelsPerMm: pixelsPerMm,
+    );
+
     await stage('Montando a prévia...');
-    final preview = _buildPreview(rectified, contour);
+    final preview = _buildPreview(rectified, contour, holes);
 
     return MoldScanResult(
       contourMm: contour,
+      holes: holes,
       board: geometry,
       warnings: warnings,
       previewPng: preview,
@@ -564,7 +577,11 @@ class MoldScanPipeline {
         for (final c in _cornerOrder) c.knownPositionMm(board),
       ]);
 
-  static Uint8List _buildPreview(img.Image rectified, List<Point2D> contour) {
+  static Uint8List _buildPreview(
+    img.Image rectified,
+    List<Point2D> contour,
+    List<Hole> holes,
+  ) {
     final scale = previewWidth / rectified.width;
     final small = img.copyResize(
       rectified,
@@ -582,6 +599,16 @@ class MoldScanPipeline {
         y2: (b.y * pixelsPerMm * scale).round(),
         color: color,
         thickness: 3,
+      );
+    }
+    final holeColor = img.ColorRgb8(255, 200, 0);
+    for (final h in holes) {
+      img.drawCircle(
+        small,
+        x: (h.x * pixelsPerMm * scale).round(),
+        y: (h.y * pixelsPerMm * scale).round(),
+        radius: max(2, (h.r * pixelsPerMm * scale).round()),
+        color: holeColor,
       );
     }
     // JPEG: several times faster to encode than PNG in Dart, and a photo

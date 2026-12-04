@@ -36,13 +36,14 @@ class ProjectData {
     return s == null || s < 0 || s > 1000 ? CutJob.defaultSlackMm : s;
   }
 
-  String dxf(List<Point2D> contour) {
+  String dxf(List<Point2D> contour, {List<List<Point2D>> holes = const []}) {
     final t = thicknessMm;
     final xs = contour.map((p) => p.x), ys = contour.map((p) => p.y);
     final w = xs.reduce(max) - xs.reduce(min);
     final h = ys.reduce(max) - ys.reduce(min);
     return DxfWriter.write(
       contour,
+      holes: holes,
       padMm: slackMm / 2,
       comments: [
         if (order.text.trim().isNotEmpty) 'Pedido: ${order.text.trim()}',
@@ -61,7 +62,7 @@ class ProjectData {
   }
 
   /// The shape file of the table chain (.sag), same frame as the DXF.
-  String sag(List<Point2D> contour) {
+  String sag(List<Point2D> contour, {List<List<Point2D>> holes = const []}) {
     final xs = contour.map((p) => p.x), ys = contour.map((p) => p.y);
     final (rw, rh) = CutJob.orderRect(
       xs.reduce(max) - xs.reduce(min),
@@ -73,6 +74,7 @@ class ProjectData {
       rectWidth: rw,
       rectHeight: rh,
       padMm: slackMm / 2,
+      holes: holes,
     );
   }
 

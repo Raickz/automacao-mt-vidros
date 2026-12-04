@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'hole_detector.dart';
 import 'homography.dart';
 import 'mold_outline.dart';
 
@@ -45,6 +46,7 @@ class SagWriter {
     required int rectWidth,
     required int rectHeight,
     double padMm = 0,
+    List<List<Point2D>> holes = const [],
   }) {
     if (points.length < 3) {
       throw ArgumentError(
@@ -82,6 +84,19 @@ class SagWriter {
           'I${f(a.center.x)}J${f(a.center.y)}R${f(a.radius)}',
         );
       }
+    }
+    // Round holes marked on the mold: a start point on the right of each
+    // and one full counter-clockwise circle (`G3` back to the start), the way
+    // the shop's own files draw a hole.
+    final minX = points.map((p) => p.x).reduce(min);
+    final maxY = points.map((p) => p.y).reduce(max);
+    for (final ring in holes) {
+      final h = Hole.fromPolygon(ring);
+      final cx = h.x - minX + padMm, cy = maxY - h.y + padMm;
+      primitive('GX${f(cx + h.r)}Y${f(cy)}');
+      primitive(
+        'G3X${f(cx + h.r)}Y${f(cy)}I${f(cx)}J${f(cy)}R${f(h.r)}',
+      );
     }
     line(';ENDGEOMETRYSECTION');
     line(';END');

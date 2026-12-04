@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'hole_detector.dart';
 import 'homography.dart';
 
 /// Writes a DXF file with the closed contour as one LINE per segment, in
@@ -25,6 +26,7 @@ class DxfWriter {
     String layer = 'MOLDE',
     List<String> comments = const [],
     double padMm = 0,
+    List<List<Point2D>> holes = const [],
   }) {
     if (points.length < 3) {
       throw ArgumentError(
@@ -71,6 +73,16 @@ class DxfWriter {
       pair(20, y(a));
       pair(11, x(b));
       pair(21, y(b));
+    }
+
+    // Round holes marked on the mold: one CIRCLE each, on its own layer.
+    for (final ring in holes) {
+      final h = Hole.fromPolygon(ring);
+      pair(0, 'CIRCLE');
+      pair(8, 'FUROS');
+      pair(10, (h.x - minX + padMm).toStringAsFixed(3));
+      pair(20, (maxY - h.y + padMm).toStringAsFixed(3));
+      pair(40, h.r.toStringAsFixed(3));
     }
 
     pair(0, 'ENDSEC');
