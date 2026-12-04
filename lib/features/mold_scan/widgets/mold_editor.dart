@@ -272,6 +272,7 @@ class _MoldEditorState extends State<MoldEditor> {
   // traced photos, whose outline has small jogs and waves.
   late bool _regular = widget.fromScan;
   double _straightTol = 5;
+  bool _circle = false; // force a perfect circle on a round mold
   bool _simplify = false;
   bool _grid = false;
   bool _measuring = false;
@@ -280,7 +281,7 @@ class _MoldEditorState extends State<MoldEditor> {
   // True once the worker typed a size: from then on the edge options keep
   // it; until then the size follows the styled outline (see [_styled]).
   bool _sizeTyped = false;
-  (MoldOutline, bool, double, bool, bool)? _styledKey;
+  (MoldOutline, bool, double, bool, bool, bool)? _styledKey;
   MoldOutline? _styledCache;
   bool _busy = false;
 
@@ -320,7 +321,7 @@ class _MoldEditorState extends State<MoldEditor> {
   /// [_base] with the edge options applied, at its own measured size
   /// (cached: regularizing takes a while and the page rebuilds often).
   MoldOutline get _styled {
-    final key = (_base, _regular, _straightTol, _smooth, _simplify);
+    final key = (_base, _regular, _straightTol, _smooth, _simplify, _circle);
     if (_styledCache == null || _styledKey != key) {
       _styledKey = key;
       _styledCache = _base.styled(
@@ -328,6 +329,7 @@ class _MoldEditorState extends State<MoldEditor> {
         straightToleranceMm: _straightTol,
         smooth: _smooth,
         simplify: _simplify,
+        circle: _circle,
       );
     }
     return _styledCache!;
@@ -875,6 +877,29 @@ class _MoldEditorState extends State<MoldEditor> {
               'A medida passa a ser a das retas ajustadas, sem os degraus da foto.',
             ),
           ),
+          if (_regular && _base.ovalAxes != null) ...[
+            Builder(
+              builder: (context) {
+                final ax = _base.ovalAxes!;
+                final pct = ((ax.a - ax.b) / ax.a * 100)
+                    .toStringAsFixed(1)
+                    .replaceAll('.', ',');
+                return SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _circle,
+                  onChanged: ax.a / ax.b > 1.12
+                      ? null
+                      : (v) => _changedWith(() => _circle = v),
+                  title: const Text('Forçar círculo perfeito'),
+                  subtitle: Text(
+                    'O contorno é redondo, mas os eixos diferem $pct%. Se o molde é um círculo, '
+                    'o desvio vem da escala da foto (QR fora de esquadro): ligue para usar '
+                    'o diâmetro médio.',
+                  ),
+                );
+              },
+            ),
+          ],
           if (_regular) ...[
             Text(
               'Desvio aceito como reta: ${_straightTol.toStringAsFixed(0)} mm',
