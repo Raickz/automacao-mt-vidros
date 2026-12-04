@@ -3,6 +3,7 @@ import '../mold_scan/services/cut_job.dart';
 import 'dart:math';
 
 import '../mold_scan/services/dxf_writer.dart';
+import '../mold_scan/services/homography.dart';
 import '../mold_scan/services/sag_reader.dart';
 
 /// A mold sent from the counter to the cutting table's queue.
@@ -191,10 +192,26 @@ class QueuedMold {
       return 'O SAG deste molde está incompleto ou não é um SAG do app.';
     }
     final rings = shape.contours();
-    if (rings.length != 1 || rings.single.length < 4) {
-      return 'O SAG deste molde não tem um único contorno.';
+    if (rings.isEmpty || rings.any((c) => c.length < 4)) {
+      return 'O SAG deste molde não tem um contorno completo.';
     }
-    final r = rings.single;
+    double extent(List<Point2D> c) {
+      final xs = c.map((p) => p.x), ys = c.map((p) => p.y);
+      return (xs.reduce(max) - xs.reduce(min)) * (ys.reduce(max) - ys.reduce(min));
+    }
+
+    // The outline is the biggest contour; the others are holes (circles).
+    final r = rings.reduce((a, b) => extent(a) >= extent(b) ? a : b);
+    for (final c in rings) {
+      if (identical(c, r)) continue;
+      final cx = c.map((p) => p.x).reduce((a, b) => a + b) / c.length;
+      final cy = c.map((p) => p.y).reduce((a, b) => a + b) / c.length;
+      final minX = r.map((p) => p.x).reduce(min), maxX = r.map((p) => p.x).reduce(max);
+      final minY = r.map((p) => p.y).reduce(min), maxY = r.map((p) => p.y).reduce(max);
+      if (cx < minX || cx > maxX || cy < minY || cy > maxY) {
+        return 'Um furo do SAG está fora do desenho do molde.';
+      }
+    }
     if ((r.first.x - r.last.x).abs() > 0.01 ||
         (r.first.y - r.last.y).abs() > 0.01) {
       return 'O contorno do SAG não fecha.';

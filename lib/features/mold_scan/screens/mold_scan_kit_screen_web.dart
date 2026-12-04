@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/board_geometry.dart';
 import '../services/camera_pose.dart';
+import '../services/hole_detector.dart';
 import '../services/homography.dart';
 // Deferred: package:pdf only loads when the markers PDF is asked for.
 import '../services/mold_board_pdf_builder.dart' deferred as board_pdf;
@@ -50,6 +51,8 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
   String _stage = 'Processando...';
   List<String> _warnings = const [];
   List<Point2D>? _contour;
+  List<Hole> _holes = const [];
+  final Set<int> _holeOff = {}; // holes the user turned off
   Uint8List? _preview;
   CameraPose? _pose;
   BoardGeometry? _resultBoard;
@@ -212,6 +215,8 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
       if (!mounted) return;
       setState(() {
         _contour = result.contourMm;
+        _holes = result.holes;
+        _holeOff.clear();
         _warnings = result.warnings;
         _preview = result.previewPng;
         _pose = result.cameraPose;
@@ -256,7 +261,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
         id: now.microsecondsSinceEpoch.toString(),
         date: now,
         name: name.isEmpty ? 'Molde' : name,
-        outline: MoldOutline(_shown(contour)).normalized(),
+        outline: _shownOutline(contour).normalized(),
         thumbJpegBase64: thumb,
       ),
     );
@@ -333,8 +338,8 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
         widthMm: xs.reduce(max) - xs.reduce(min),
         heightMm: ys.reduce(max) - ys.reduce(min),
         slackMm: _project.slackMm,
-        dxf: _project.dxf(shown),
-        sag: _project.sag(shown),
+        dxf: _project.dxf(shown, holes: _shownHoles(contour)),
+        sag: _project.sag(shown, holes: _shownHoles(contour)),
         shapeCode: SagWriter.newCode(),
       ),
       photo: _preview,
@@ -356,7 +361,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
     }
     final code = SagWriter.newCode();
     downloadBytes(
-      _project.sag(shown).codeUnits,
+      _project.sag(shown, holes: _shownHoles(contour)).codeUnits,
       '$code.sag',
       'application/octet-stream',
     );
@@ -375,7 +380,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
     final contour = _contour;
     if (contour == null) return;
     downloadBytes(
-      _project.dxf(_shown(contour)).codeUnits,
+      _project.dxf(_shown(contour), holes: _shownHoles(contour)).codeUnits,
       _project.fileName,
       'application/dxf',
     );
@@ -390,11 +395,65 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
         _project.thicknessMm,
       );
 
-  List<Point2D> _shown(List<Point2D> contour) {
-    final corrected = MoldOutline(_corrected(contour));
+  MoldOutline _shownOutline(List<Point2D> contour) {
+    final corrected = MoldOutline(
+      _corrected(contour),
+      holes: [
+        for (var i = 0; i < _holes.length; i++)
+          if (!_holeOff.contains(i)) _corrected(_holes[i].polygon()),
+      ],
+    );
     // A piece taped slightly crooked is measured square to its own edges.
     final angle = corrected.straighteningAngle();
-    return angle == 0 ? corrected.points : corrected.rotatedBy(angle).points;
+    return angle == 0 ? corrected : corrected.rotatedBy(angle);
+  }
+
+  List<Point2D> _shown(List<Point2D> contour) => _shownOutline(contour).points;
+
+  List<List<Point2D>> _shownHoles(List<Point2D> contour) =>
+      _shownOutline(contour).holes;
+
+  /// The holes found on the mold, each with a switch to leave it out.
+  Widget _holesCard(List<Point2D> contour) {
+    final all = _holes;
+    if (all.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        decoration: BoxDecoration(
+          color: MoldScanColors.surface,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: MoldScanColors.accentAlt),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Furos encontrados: ${all.length - _holeOff.length} de ${all.length}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const Text(
+              'Entram no SAG e no DXF como círculos perfeitos. Desmarque o que não for furo.',
+              style: TextStyle(color: MoldScanColors.textSecondary, fontSize: 13),
+            ),
+            for (var i = 0; i < all.length; i++)
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: !_holeOff.contains(i),
+                onChanged: (v) => setState(() {
+                  v == true ? _holeOff.remove(i) : _holeOff.add(i);
+                }),
+                title: Text(
+                  'Furo ${i + 1} · Ø ${Hole.fromPolygon(_corrected(all[i].polygon())).diameter.toStringAsFixed(1).replaceAll('.', ',')} mm',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   String _resultNote(List<Point2D> raw, List<Point2D> shown) {
@@ -514,13 +573,13 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                       MoldLibraryPage(
                         scanned: _contour == null
                             ? null
-                            : MoldOutline(_shown(_contour!)),
+                            : _shownOutline(_contour!),
                       )
                     else if (_editing && _contour != null)
                       MoldEditor(
                         key: ValueKey(_contour),
                         original: () =>
-                            MoldOutline(_shown(_contour!)).normalized(),
+                            _shownOutline(_contour!).normalized(),
                         initialName: _project.name.text.trim(),
                         order: _project.order.text.trim(),
                         client: _project.client.text.trim(),
@@ -858,6 +917,10 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                 onSlackChanged: (_) {},
               );
             },
+          ),
+          ListenableBuilder(
+            listenable: _project.thickness,
+            builder: (context, _) => _holesCard(contour),
           ),
           const SizedBox(height: 28),
           ProjectFields(data: _project),

@@ -9,7 +9,23 @@ import 'polyline_simplifier.dart';
 class MoldOutline {
   final List<Point2D> points;
 
-  const MoldOutline(this.points);
+  /// Round holes marked on the mold (each a ring of points), in the same
+  /// frame as [points]: they go through the same turns, flips and scaling,
+  /// so they stay where they were on the piece.
+  final List<List<Point2D>> holes;
+
+  const MoldOutline(this.points, {this.holes = const []});
+
+  /// A new outline with these [pts], keeping the holes as they are (for the
+  /// edge clean-ups, which do not move the piece).
+  MoldOutline _h(List<Point2D> pts) => MoldOutline(pts, holes: holes);
+
+  /// The same outline with these holes.
+  MoldOutline withHoles(List<List<Point2D>> h) => MoldOutline(points, holes: h);
+
+  List<List<Point2D>> _mapHoles(Point2D Function(Point2D) f) => [
+    for (final h in holes) [for (final p in h) f(p)],
+  ];
 
   double get minX => points.map((p) => p.x).reduce(min);
   double get maxX => points.map((p) => p.x).reduce(max);
@@ -41,7 +57,8 @@ class MoldOutline {
   /// Moved so the bounding box starts at (0, 0).
   MoldOutline normalized() {
     final x0 = minX, y0 = minY;
-    return MoldOutline([for (final p in points) Point2D(p.x - x0, p.y - y0)]);
+    Point2D f(Point2D p) => Point2D(p.x - x0, p.y - y0);
+    return MoldOutline([for (final p in points) f(p)], holes: _mapHoles(f));
   }
 
   /// Stretched so the bounding box is exactly [w] x [h], starting at (0, 0).
@@ -49,9 +66,8 @@ class MoldOutline {
     final x0 = minX, y0 = minY;
     final sx = width == 0 ? 1.0 : w / width,
         sy = height == 0 ? 1.0 : h / height;
-    return MoldOutline([
-      for (final p in points) Point2D((p.x - x0) * sx, (p.y - y0) * sy),
-    ]);
+    Point2D f(Point2D p) => Point2D((p.x - x0) * sx, (p.y - y0) * sy);
+    return MoldOutline([for (final p in points) f(p)], holes: _mapHoles(f));
   }
 
   /// Multiplied by [fx] along x and [fy] along y, around the bounding box's
@@ -59,14 +75,29 @@ class MoldOutline {
   MoldOutline scaled(double fx, double fy) => resized(width * fx, height * fy);
 
   /// Quarter turn clockwise (as seen on screen, where y points down).
-  MoldOutline rotated90() =>
-      MoldOutline([for (final p in points) Point2D(-p.y, p.x)]).normalized();
+  MoldOutline rotated90() {
+    Point2D f(Point2D p) => Point2D(-p.y, p.x);
+    return MoldOutline(
+      [for (final p in points) f(p)],
+      holes: _mapHoles(f),
+    ).normalized();
+  }
 
-  MoldOutline flippedHorizontally() =>
-      MoldOutline([for (final p in points) Point2D(-p.x, p.y)]).normalized();
+  MoldOutline flippedHorizontally() {
+    Point2D f(Point2D p) => Point2D(-p.x, p.y);
+    return MoldOutline(
+      [for (final p in points) f(p)],
+      holes: _mapHoles(f),
+    ).normalized();
+  }
 
-  MoldOutline flippedVertically() =>
-      MoldOutline([for (final p in points) Point2D(p.x, -p.y)]).normalized();
+  MoldOutline flippedVertically() {
+    Point2D f(Point2D p) => Point2D(p.x, -p.y);
+    return MoldOutline(
+      [for (final p in points) f(p)],
+      holes: _mapHoles(f),
+    ).normalized();
+  }
 
   /// Smooth closed curve through the points (Catmull-Rom), with a point at
   /// least every [maxStepMm]. Sampling is dense enough that straight
@@ -93,7 +124,7 @@ class MoldOutline {
         out.add(Point2D(c(p0.x, p1.x, p2.x, p3.x), c(p0.y, p1.y, p2.y, p3.y)));
       }
     }
-    return MoldOutline(out);
+    return _h(out);
   }
 
   /// Fewer, straight segments within [toleranceMm] of the outline: the
@@ -106,7 +137,7 @@ class MoldOutline {
       points.first,
     ], toleranceMm);
     final closed = open.length > 1 ? open.sublist(0, open.length - 1) : open;
-    return closed.length < 3 ? this : MoldOutline(closed);
+    return closed.length < 3 ? this : _h(closed);
   }
 
   /// Grows the outline by [mm] (negative shrinks it): every point moves along
@@ -139,7 +170,7 @@ class MoldOutline {
         ),
       );
     }
-    return MoldOutline(out);
+    return _h(out);
   }
 
   /// Chaikin corner cutting, [iterations] times: rounds off the stair steps
@@ -157,20 +188,18 @@ class MoldOutline {
       }
       pts = next;
     }
-    return MoldOutline(pts);
+    return _h(pts);
   }
 
   /// Turned by [degrees] (clockwise on screen, y down) around its center.
   MoldOutline rotatedBy(double degrees) {
     final a = degrees * pi / 180, c = cos(a), sn = sin(a);
     final cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-    return MoldOutline([
-      for (final p in points)
-        Point2D(
-          cx + (p.x - cx) * c - (p.y - cy) * sn,
-          cy + (p.x - cx) * sn + (p.y - cy) * c,
-        ),
-    ]);
+    Point2D f(Point2D p) => Point2D(
+      cx + (p.x - cx) * c - (p.y - cy) * sn,
+      cy + (p.x - cx) * sn + (p.y - cy) * c,
+    );
+    return MoldOutline([for (final p in points) f(p)], holes: _mapHoles(f));
   }
 
   /// The small turn (within ±[maxDegrees]) that makes the bounding box
@@ -372,7 +401,7 @@ class MoldOutline {
       }
       carry = t - len;
     }
-    return out.length < 3 ? this : MoldOutline(out);
+    return out.length < 3 ? this : _h(out);
   }
 
   /// The editor's edge options, applied in this order, before the outline
@@ -442,7 +471,7 @@ class MoldOutline {
     // A round or oval mold is an exact circle or ellipse in the glass: the
     // photo's bumps (a shadow, a reflection, a joint) must not be cut.
     final ideal = _ellipseFit(dense, forceCircle: circle);
-    if (ideal != null) return ideal.outline;
+    if (ideal != null) return ideal.outline.withHoles(holes);
     Point2D at(int i) => dense[((i % n) + n) % n];
 
     // Turning angle at every point, over +-l points.
@@ -512,7 +541,7 @@ class MoldOutline {
         );
         out.addAll(curve.sublist(0, curve.length - 1));
       }
-      return MoldOutline(out);
+      return _h(out);
     }
 
     // Runs between consecutive corners, and a straight-line fit for each.
@@ -716,7 +745,7 @@ class MoldOutline {
       );
       out.addAll(curve.sublist(1, curve.length - 1));
     }
-    return out.length < 3 ? this : MoldOutline(out).squared();
+    return out.length < 3 ? this : _h(out).squared();
   }
 
   /// Long edges that are within [toleranceDeg] of horizontal or vertical
@@ -770,7 +799,7 @@ class MoldOutline {
       sumX[rx] = (sumX[rx] ?? 0) + p[i].x;
       cntX[rx] = (cntX[rx] ?? 0) + 1;
     }
-    return MoldOutline([
+    return _h([
       for (var i = 0; i < n; i++)
         Point2D(
           sumX[find(xPar, i)]! / cntX[find(xPar, i)]!,

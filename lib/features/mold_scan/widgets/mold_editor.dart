@@ -12,6 +12,7 @@ import '../services/cut_job.dart';
 // down opening the app.
 import '../services/cut_report_pdf_builder.dart' deferred as report_pdf;
 import '../services/dxf_writer.dart';
+import '../services/hole_detector.dart';
 import '../services/homography.dart';
 import '../services/number_input.dart';
 import '../services/mold_outline.dart';
@@ -85,6 +86,13 @@ class OutlinePainter extends CustomPainter {
       i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
     }
     path.close();
+    for (final h in o.holes) {
+      final c = Hole.fromPolygon(h);
+      path.addOval(
+        Rect.fromCircle(center: at(Point2D(c.x, c.y)), radius: c.r * f.k),
+      );
+    }
+    path.fillType = PathFillType.evenOdd;
     canvas.drawPath(
       path,
       Paint()..color = MoldScanColors.accent.withValues(alpha: 0.14),
@@ -432,6 +440,7 @@ class _MoldEditorState extends State<MoldEditor> {
     final j = _job();
     return DxfWriter.write(
       r.points,
+      holes: r.holes,
       padMm: _slackMm / 2,
       comments: [
         if (j.order.isNotEmpty) 'Pedido: ${j.order}',
@@ -463,6 +472,7 @@ class _MoldEditorState extends State<MoldEditor> {
       rectWidth: rw,
       rectHeight: rh,
       padMm: _slackMm / 2,
+      holes: r.holes,
     );
   }
 

@@ -156,3 +156,13 @@ de um `.sag` real da loja (teste local com `SAG_SAMPLE`), e `SagReader` lê o ar
   o editor alarga o "desvio aceito como reta" (5 → 10/15 mm) sozinho. Calombo curto para fora numa borda reta
   (sombra do piso) é absorvido; recorte para dentro nunca é apagado.
 - **Ainda não foi cortado numa mesa de verdade**: testar primeiro num vidro de sobra.
+
+## Furos marcados no molde
+
+Anéis feitos com caneta preta no MDF ou papelão (furo de torneira, de cuba) são
+reconhecidos sozinhos na foto: só vale anel inteiro e redondo, com nada escuro
+dentro e todo sobre o molde. Letra, números e sombra são ignorados. Cada furo
+aparece em "Furos encontrados" com o diâmetro e uma caixa para desmarcar. Vai
+para o SAG (círculo completo, `G3` com raio) e para o DXF (`CIRCLE`, camada
+`FUROS`) como círculo perfeito, com o diâmetro médio do anel. Furos em curva
+aberta (dobradiça) ainda não são reconhecidos.
