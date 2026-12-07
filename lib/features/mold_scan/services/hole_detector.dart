@@ -161,15 +161,7 @@ class HoleDetector {
     for (var k = 0; k < blobs.length; k++) {
       if (!usedBlobs.contains(k)) holes.add(_toMm(blobs[k], bx, by, ppm));
     }
-    // The same hole found twice (a blob and a ring on it): keep one.
-    final out = <Hole>[];
-    for (final h in holes) {
-      final dup = out.any(
-        (o) => sqrt(pow(o.x - h.x, 2) + pow(o.y - h.y, 2)) < max(o.r, h.r) * 0.5,
-      );
-      if (!dup) out.add(h);
-    }
-    final merged = mergeConcentric(out, notes: notes);
+    final merged = mergeConcentric(holes, notes: notes);
     merged.sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
     return merged;
   }
