@@ -8,7 +8,12 @@ import 'package:mt_vidros_app/features/mold_scan/services/sag_writer.dart';
 
 /// A circle or ellipse traced like a photo: ~2 mm points, plus bumps (a
 /// shadow, a joint, a reflection) and a little noise.
-List<Point2D> traced(double a, double b, {double angle = 0, bool bumps = true}) {
+List<Point2D> traced(
+  double a,
+  double b, {
+  double angle = 0,
+  bool bumps = true,
+}) {
   final n = (pi * (a + b) / 2).round();
   var seed = 11;
   double noise() {
@@ -36,6 +41,32 @@ List<Point2D> traced(double a, double b, {double angle = 0, bool bumps = true}) 
 
 void main() {
   ovalTests();
+  test(
+    'redondo com um lado reto não vira círculo inteiro (vidro sairia maior)',
+    () {
+      // Round table r = 500 mm with a straight cut 12 mm deep (chord ~ 22 cm),
+      // traced with +-0.5 mm noise. Before, the fit closed the circle there and
+      // the glass came out 12 mm bigger on that side.
+      for (final (r, sag) in [(500.0, 12.0), (600.0, 15.0), (150.0, 3.0)]) {
+        final pts = <Point2D>[];
+        var seed = 5;
+        double noise() {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          return (seed / 0x7fffffff - 0.5) * 1.0;
+        }
+
+        final n = (2 * pi * r / 2).round();
+        for (var i = 0; i < n; i++) {
+          final t = 2 * pi * i / n;
+          final y = min(r * sin(t), r - sag);
+          pts.add(Point2D(1000 + r * cos(t) + noise(), 1000 + y + noise()));
+        }
+        final o = MoldOutline(pts).regularized();
+        final bottom = o.points.map((p) => p.y).reduce(max) - 1000;
+        expect(bottom, closeTo(r - sag, 3.0), reason: 'r=$r, reto de $sag mm');
+      }
+    },
+  );
   test('círculo de 1 m com calombos e ruído vira círculo exato', () {
     final raw = MoldOutline(traced(500, 500));
     final r = raw.regularized();
@@ -54,8 +85,10 @@ void main() {
   test('elipse inclinada com calombos vira elipse exata, no mesmo tamanho', () {
     final r = MoldOutline(traced(700, 450, angle: 0.5)).regularized();
     // Every point satisfies the same ellipse equation (rotated frame).
-    final cx = r.points.map((p) => p.x).reduce((a, b) => a + b) / r.points.length;
-    final cy = r.points.map((p) => p.y).reduce((a, b) => a + b) / r.points.length;
+    final cx =
+        r.points.map((p) => p.x).reduce((a, b) => a + b) / r.points.length;
+    final cy =
+        r.points.map((p) => p.y).reduce((a, b) => a + b) / r.points.length;
     const ang = 0.5;
     var worst = 0.0;
     for (final p in r.points) {
@@ -68,7 +101,12 @@ void main() {
 
   test('o .sag do círculo sai com poucos arcos G3 e raio certo', () {
     final r = MoldOutline(traced(500, 500)).regularized().normalized();
-    final s = SagWriter.write(r.points, rectWidth: 1100, rectHeight: 1100, padMm: 50);
+    final s = SagWriter.write(
+      r.points,
+      rectWidth: 1100,
+      rectHeight: 1100,
+      padMm: 50,
+    );
     final prims = SagReader.parse(s)!.primitives;
     expect(prims.where((p) => p.kind == 1).length, 0);
     expect(prims.length, lessThanOrEqualTo(8));
@@ -96,8 +134,10 @@ void main() {
     expect(xs.reduce(max) - xs.reduce(min), closeTo(1000, 6));
     expect(ys.reduce(max) - ys.reduce(min), closeTo(600, 6));
     // Still has its straight sides: points on the middle of the top edge.
-    expect(r.points.any((p) => (p.y - 0).abs() < 1 && (p.x - 500).abs() < 5),
-        isTrue);
+    expect(
+      r.points.any((p) => (p.y - 0).abs() < 1 && (p.x - 500).abs() < 5),
+      isTrue,
+    );
     // And a plain rectangle stays a rectangle.
     final rect = MoldOutline([
       for (var x = 0.0; x < 800; x += 2) Point2D(x, 0),
@@ -134,7 +174,9 @@ void ovalTests() {
         .toList();
     expect(ra.reduce(max) - ra.reduce(min), lessThan(1.0));
     expect(auto.points.length, greaterThan(100));
-    expect(o.styled(regular: true, circle: true).width,
-        closeTo(o.styled(regular: true, circle: true).height, 0.3));
+    expect(
+      o.styled(regular: true, circle: true).width,
+      closeTo(o.styled(regular: true, circle: true).height, 0.3),
+    );
   });
 }

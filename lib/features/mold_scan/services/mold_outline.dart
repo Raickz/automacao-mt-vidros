@@ -77,26 +77,23 @@ class MoldOutline {
   /// Quarter turn clockwise (as seen on screen, where y points down).
   MoldOutline rotated90() {
     Point2D f(Point2D p) => Point2D(-p.y, p.x);
-    return MoldOutline(
-      [for (final p in points) f(p)],
-      holes: _mapHoles(f),
-    ).normalized();
+    return MoldOutline([
+      for (final p in points) f(p),
+    ], holes: _mapHoles(f)).normalized();
   }
 
   MoldOutline flippedHorizontally() {
     Point2D f(Point2D p) => Point2D(-p.x, p.y);
-    return MoldOutline(
-      [for (final p in points) f(p)],
-      holes: _mapHoles(f),
-    ).normalized();
+    return MoldOutline([
+      for (final p in points) f(p),
+    ], holes: _mapHoles(f)).normalized();
   }
 
   MoldOutline flippedVertically() {
     Point2D f(Point2D p) => Point2D(p.x, -p.y);
-    return MoldOutline(
-      [for (final p in points) f(p)],
-      holes: _mapHoles(f),
-    ).normalized();
+    return MoldOutline([
+      for (final p in points) f(p),
+    ], holes: _mapHoles(f)).normalized();
   }
 
   /// Smooth closed curve through the points (Catmull-Rom), with a point at
@@ -334,6 +331,9 @@ class MoldOutline {
     for (var i = 0; i < n; i++) {
       if (dev(e, i).abs() > 0.03) return null;
     }
+    if (_hasFlat(pts, [for (var i = 0; i < n; i++) _inwardMm(u[i], v[i], e)])) {
+      return null;
+    }
     final fitA = max(e.a, e.b), fitB = min(e.a, e.b);
     var a = e.a, b = e.b;
     if (forceCircle || (a - b).abs() / max(a, b) < 0.012) {
@@ -352,6 +352,57 @@ class MoldOutline {
         }(),
     ]);
     return (outline: outline, a: fitA, b: fitB);
+  }
+
+  /// How far (mm) the point (u, v) of the principal frame lies inside the
+  /// ellipse [e], along the ray from its centre (negative: outside).
+  static double _inwardMm(
+    double u,
+    double v,
+    ({double p, double q, double a, double b}) e,
+  ) {
+    final du = u - e.p, dv = v - e.q;
+    final d = sqrt(du * du + dv * dv);
+    final rho = sqrt(pow(du / e.a, 2) + pow(dv / e.b, 2));
+    if (rho == 0) return 0;
+    return d / rho - d; // ellipse radius along the ray minus the point's
+  }
+
+  /// Whether the outline has a straight cut across the round shape (a round
+  /// table with one flat side): a run of at least 40 mm of consecutive
+  /// points more than 1.5 mm inside the ellipse that lies on a straight line
+  /// (within 1.2 mm). Rounding it off would cut the glass bigger than the
+  /// mold there. A bump or a dent from the photo is short or not straight.
+  static bool _hasFlat(List<Point2D> pts, List<double> inward) {
+    final n = pts.length;
+    // Start the scan at a point that is not inside a run.
+    final start = [for (var i = 0; i < n; i++) i]
+        .firstWhere((i) => inward[i] <= 1.5, orElse: () => -1);
+    if (start < 0) return false;
+    final run = <Point2D>[];
+    bool straightRun() {
+      if (run.length < 2) return false;
+      final a = run.first, b = run.last;
+      final len = sqrt(pow(b.x - a.x, 2) + pow(b.y - a.y, 2));
+      if (len < 40) return false;
+      for (final p in run) {
+        final off =
+            ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() / len;
+        if (off > 1.2) return false;
+      }
+      return true;
+    }
+
+    for (var k = 1; k <= n; k++) {
+      final i = (start + k) % n;
+      if (inward[i] > 1.5) {
+        run.add(pts[i]);
+        continue;
+      }
+      if (straightRun()) return true;
+      run.clear();
+    }
+    return false;
   }
 
   /// The semi-axes (long, short) of the ellipse this outline traces, or null
@@ -374,7 +425,8 @@ class MoldOutline {
     for (var i = 0; i < n; i++) {
       final a = r[(i - 1 + n) % n], b = r[i], c = r[(i + 1) % n];
       final v1x = b.x - a.x, v1y = b.y - a.y, v2x = c.x - b.x, v2y = c.y - b.y;
-      final turn = atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y) * 180 / pi;
+      final turn =
+          atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y) * 180 / pi;
       if (turn.abs() < 1.5 || turn.abs() > 25) continue;
       final side = turn > 0 ? 1 : -1;
       if (last != 0 && side != last) flips++;
