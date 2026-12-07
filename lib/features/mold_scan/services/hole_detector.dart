@@ -57,10 +57,13 @@ class HoleDetector {
   static const minDiameterMm = 8.0;
   static const maxDiameterMm = 500.0;
 
+  /// [notes], when given, receives a line for the user about each ring
+  /// drawn with two lines (see [mergeConcentric]).
   static List<Hole> detect({
     required img.Image image,
     required List<Point2D> contourMm,
     double pixelsPerMm = 1.0,
+    List<String>? notes,
   }) {
     if (contourMm.length < 3) return const [];
     final ppm = pixelsPerMm;
@@ -112,15 +115,53 @@ class HoleDetector {
       if (comp == null) continue;
       final hole = _asRing(comp, bw, inside, bh, ppm);
       if (hole == null) continue;
-      holes.add(Hole((bx + hole.$1 + 0.5) / ppm, (by + hole.$2 + 0.5) / ppm, hole.$3 / ppm));
+      holes.add(
+        Hole(
+          (bx + hole.$1 + 0.5) / ppm,
+          (by + hole.$2 + 0.5) / ppm,
+          hole.$3 / ppm,
+        ),
+      );
     }
-    holes.sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
-    return holes;
+    final merged = mergeConcentric(holes, notes: notes);
+    merged.sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
+    return merged;
+  }
+
+  /// One hole for each ring drawn with two lines (two circles around the
+  /// same centre): otherwise both would be cut. The inner one is kept, since
+  /// a hole can still be widened on the glass but never closed; [notes] gets
+  /// both diameters so the worker can check the drawing.
+  static List<Hole> mergeConcentric(List<Hole> holes, {List<String>? notes}) {
+    final bySize = [...holes]..sort((a, b) => a.r.compareTo(b.r));
+    final kept = <Hole>[];
+    for (final h in bySize) {
+      final inner = kept.where((k) {
+        final d = sqrt(pow(h.x - k.x, 2) + pow(h.y - k.y, 2));
+        return d + k.r <= h.r + 1 && d < max(3.0, 0.25 * k.r);
+      }).firstOrNull;
+      if (inner == null) {
+        kept.add(h);
+        continue;
+      }
+      String mm(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
+      notes?.add(
+        'Um furo foi desenhado com duas linhas (Ø ${mm(inner.diameter)} e Ø ${mm(h.diameter)} mm): '
+        'foi usado o círculo de dentro, Ø ${mm(inner.diameter)} mm. Confira no molde qual é a medida certa.',
+      );
+    }
+    return kept;
   }
 
   /// Pixels of the connected dark piece that holds [start] (marked as seen),
   /// or null when it is too small or too big to be a ring.
-  static List<int>? _component(Uint8List dark, Uint8List seen, int w, int h, int start) {
+  static List<int>? _component(
+    Uint8List dark,
+    Uint8List seen,
+    int w,
+    int h,
+    int start,
+  ) {
     final out = <int>[];
     final queue = Queue<int>()..add(start);
     seen[start] = 1;
@@ -201,7 +242,8 @@ class HoleDetector {
     // The whole circle, and a margin around it, is on the mold.
     for (var s = 0; s < 36; s++) {
       final a = 2 * pi * s / 36;
-      final px = (cx + (r + 4) * cos(a)).floor(), py = (cy + (r + 4) * sin(a)).floor();
+      final px = (cx + (r + 4) * cos(a)).floor(),
+          py = (cy + (r + 4) * sin(a)).floor();
       if (px < 0 || py < 0 || px >= w || py >= h || inside[py * w + px] == 0) {
         return null;
       }
@@ -210,7 +252,10 @@ class HoleDetector {
   }
 
   /// Least-squares circle through the points (centred, algebraic).
-  static (double, double, double)? _fitCircle(List<double> xs, List<double> ys) {
+  static (double, double, double)? _fitCircle(
+    List<double> xs,
+    List<double> ys,
+  ) {
     final n = xs.length;
     var mx = 0.0, my = 0.0;
     for (var i = 0; i < n; i++) {
@@ -262,7 +307,9 @@ class HoleDetector {
         final a = poly[i], b = poly[(i + 1) % n];
         final ay = a.y * ppm, byy = b.y * ppm;
         if ((ay > py) == (byy > py)) continue;
-        xsCross.add(a.x * ppm + (py - ay) * (b.x * ppm - a.x * ppm) / (byy - ay));
+        xsCross.add(
+          a.x * ppm + (py - ay) * (b.x * ppm - a.x * ppm) / (byy - ay),
+        );
       }
       xsCross.sort();
       for (var k = 0; k + 1 < xsCross.length; k += 2) {

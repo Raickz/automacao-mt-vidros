@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:mt_vidros_app/features/mold_scan/services/camera_pose.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/dxf_writer.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/hole_detector.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
@@ -11,7 +12,10 @@ import 'package:mt_vidros_app/features/mold_scan/services/sag_writer.dart';
 import 'package:mt_vidros_app/features/queue/table_job.dart';
 
 /// A wood-coloured 400x300 board with a rectangle mold and marker rings.
-img.Image _board({List<(int, int, int)> rings = const [], bool scribble = false}) {
+img.Image _board({
+  List<(int, int, int)> rings = const [],
+  bool scribble = false,
+}) {
   final im = img.Image(width: 400, height: 300);
   img.fill(im, color: img.ColorRgb8(235, 235, 235));
   img.fillRect(
@@ -24,7 +28,13 @@ img.Image _board({List<(int, int, int)> rings = const [], bool scribble = false}
   );
   for (final (x, y, r) in rings) {
     img.drawCircle(im, x: x, y: y, radius: r, color: img.ColorRgb8(15, 15, 15));
-    img.drawCircle(im, x: x, y: y, radius: r + 1, color: img.ColorRgb8(15, 15, 15));
+    img.drawCircle(
+      im,
+      x: x,
+      y: y,
+      radius: r + 1,
+      color: img.ColorRgb8(15, 15, 15),
+    );
   }
   if (scribble) {
     // an open stroke, like handwriting: not a ring
@@ -136,4 +146,57 @@ void main() {
     );
     expect(m.sagProblem(sag), isNull);
   });
+
+  test(
+    'furo desenhado com duas linhas vira um furo só (o de dentro), com aviso',
+    () {
+      final im = _board(rings: [(150, 150, 40), (150, 150, 46)]);
+      final notes = <String>[];
+      final holes = HoleDetector.detect(
+        image: im,
+        contourMm: _mold,
+        notes: notes,
+      );
+      expect(holes.length, 1);
+      expect(holes.single.r, closeTo(40.5, 1.5));
+      expect(notes.single, contains('duas linhas'));
+    },
+  );
+
+  test('dois furos separados continuam dois, sem aviso', () {
+    final notes = <String>[];
+    final holes = HoleDetector.detect(
+      image: _board(rings: [(120, 150, 30), (300, 200, 14)]),
+      contourMm: _mold,
+      notes: notes,
+    );
+    expect(holes.length, 2);
+    expect(notes, isEmpty);
+  });
+
+  test(
+    'desconto de espessura leva o furo para a base sem encolher o diâmetro',
+    () {
+      // Camera 2 m above (0, 0); ring of Ø 40 mm seen on top of an 18 mm MDF,
+      // 1 m to the side. The real ring is the seen one scaled by (h - t) / h.
+      const pose = CameraPose(nadirMm: Point2D(0, 0), heightMm: 2000);
+      for (final t in [4.0, 18.0]) {
+        final s = (2000 - t) / 2000;
+        final h = Hole.fromPolygon(
+          CameraPoseEstimator.topFaceToBoard(
+            const Hole(1000, 300, 20).polygon(),
+            pose,
+            t,
+          ),
+        );
+        expect(h.x, closeTo(1000 * s, 0.05));
+        expect(h.y, closeTo(300 * s, 0.05));
+        expect(h.diameter, closeTo(40 * s, 0.05));
+      }
+      // No pose or a typo thickness: untouched.
+      final ring = const Hole(10, 10, 5).polygon();
+      expect(CameraPoseEstimator.topFaceToBoard(ring, null, 18), same(ring));
+      expect(CameraPoseEstimator.topFaceToBoard(ring, pose, 350), same(ring));
+    },
+  );
 }
