@@ -11,6 +11,8 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
+| 2026-12-07 | Baixa (precisão) | Molde redondo com um lado reto (meia-lua, mesa com corte reto) não vira mais círculo, mas a emenda reto/arco ainda sai até ~2,4 mm fora no meio do reto: reconhecer reto e arco exatos. | `services/mold_outline.dart` |
+| 2026-12-07 | Informativo | Furo desenhado com duas linhas: fica o círculo de dentro, com aviso. Falta deixar o vendedor escolher. Desempenho da detecção de furos no celular não medido. | `services/hole_detector.dart` |
 | 2026-12-03 | Média (peça trocada na mesa) | Código da forma (`.sag`) é a hora em segundos: dois celulares no mesmo segundo geram o mesmo código e na pasta SHAPE um arquivo apaga o outro. A fila já aponta o repetido; falta índice único em `codigo_forma` no banco + nova tentativa no app (precisa rodar o SQL de novo). | `services/sag_writer.dart`, `supabase/schema.sql` |
 | 2026-11-30 | Média (segurança, decisão do dono) | Sessão e código do aparelho são texto no localStorage: quem copia uma ativação verdadeira e o código do aparelho para outro navegador e escreve a sessão à mão entra sem senha. Sem servidor não há como fechar; alternativa: abrir o app com o login do Supabase. | `lib/features/auth/` |
 | 2026-11-30 | Informativo | Regras do banco da fila (`admin/banco_schema.sql`) ficam fora do repositório: conferir no Supabase que o RLS não deixa um usuário apagar ou reescrever moldes de outro. | Supabase |
@@ -34,3 +36,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 - [2026-12-03](2026-12-03.md) — SAG: cantos de polígono pequeno não viram mais arco (~3 mm para fora);
   bordas retas: borda fora de esquadro de verdade (mais de 12 mm de desnível) não é mais endireitada; fila
   da mesa avisa código de forma repetido.
+- [2026-12-07](2026-12-07.md) — furos: desconto de espessura não encolhe mais o diâmetro (Ø 40 saía Ø 34 em
+  MDF de 18 mm); furo com duas linhas vira um só; furos guardados em "Meus moldes" e no histórico; molde
+  redondo com um lado reto não vira mais círculo inteiro (vidro saía até 15 mm maior).
