@@ -338,6 +338,7 @@ class MoldScanPipeline {
       image: rectified,
       contourMm: contour,
       pixelsPerMm: pixelsPerMm,
+      notes: warnings,
     );
 
     await stage('Montando a prévia...');

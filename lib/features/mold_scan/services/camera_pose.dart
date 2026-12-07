@@ -90,6 +90,28 @@ class CameraPoseEstimator {
   /// mm) and would shrink the outline by >10% without anyone noticing.
   static const maxThicknessMm = 100.0;
 
+  /// Brings marks drawn on the mold's top face (the holes' marker rings)
+  /// down to the board: the top face is seen scaled by k = h / (h - t) away
+  /// from the point under the camera, so each point moves back by 1 / k.
+  /// Unlike [correctForThickness] (made for the silhouette, whose edges may be
+  /// the top or the base) this is a pure scaling: a ring stays a ring with
+  /// its centre and diameter exact. Without pose or thickness the points are
+  /// returned untouched.
+  static List<Point2D> topFaceToBoard(
+    List<Point2D> points,
+    CameraPose? pose,
+    double? thicknessMm,
+  ) {
+    if (pose == null || !isPlausibleThickness(thicknessMm, pose)) {
+      return points;
+    }
+    final s = (pose.heightMm - thicknessMm!) / pose.heightMm;
+    final nx = pose.nadirMm.x, ny = pose.nadirMm.y;
+    return [
+      for (final p in points) Point2D(nx + (p.x - nx) * s, ny + (p.y - ny) * s),
+    ];
+  }
+
   /// Whether [thicknessMm] is one the correction will apply.
   static bool isPlausibleThickness(double? thicknessMm, CameraPose? pose) =>
       thicknessMm != null &&

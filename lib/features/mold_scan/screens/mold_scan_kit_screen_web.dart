@@ -312,7 +312,8 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
       client: _project.client.text,
     );
     if (problem != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(problem)));
       return;
     }
     final shown = _shown(contour);
@@ -395,12 +396,21 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
         _project.thicknessMm,
       );
 
+  /// A hole's ring is drawn on the mold's top face: brought down to the
+  /// board by the same thickness, as a pure scaling (its centre and diameter
+  /// stay exact; the silhouette correction would shrink and shift it).
+  List<Point2D> _correctedHole(Hole h) => CameraPoseEstimator.topFaceToBoard(
+    h.polygon(),
+    _pose,
+    _project.thicknessMm,
+  );
+
   MoldOutline _shownOutline(List<Point2D> contour) {
     final corrected = MoldOutline(
       _corrected(contour),
       holes: [
         for (var i = 0; i < _holes.length; i++)
-          if (!_holeOff.contains(i)) _corrected(_holes[i].polygon()),
+          if (!_holeOff.contains(i)) _correctedHole(_holes[i]),
       ],
     );
     // A piece taped slightly crooked is measured square to its own edges.
@@ -436,7 +446,10 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
             ),
             const Text(
               'Entram no SAG e no DXF como círculos perfeitos. Desmarque o que não for furo.',
-              style: TextStyle(color: MoldScanColors.textSecondary, fontSize: 13),
+              style: TextStyle(
+                color: MoldScanColors.textSecondary,
+                fontSize: 13,
+              ),
             ),
             for (var i = 0; i < all.length; i++)
               CheckboxListTile(
@@ -447,7 +460,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                   v == true ? _holeOff.remove(i) : _holeOff.add(i);
                 }),
                 title: Text(
-                  'Furo ${i + 1} · Ø ${Hole.fromPolygon(_corrected(all[i].polygon())).diameter.toStringAsFixed(1).replaceAll('.', ',')} mm',
+                  'Furo ${i + 1} · Ø ${Hole.fromPolygon(_correctedHole(all[i])).diameter.toStringAsFixed(1).replaceAll('.', ',')} mm',
                 ),
               ),
           ],
@@ -556,7 +569,9 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                         ButtonSegment(
                           value: 3,
                           icon: wide
-                              ? const Icon(Icons.precision_manufacturing_outlined)
+                              ? const Icon(
+                                  Icons.precision_manufacturing_outlined,
+                                )
                               : null,
                           label: const Text('Mesa'),
                         ),
@@ -578,8 +593,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
                     else if (_editing && _contour != null)
                       MoldEditor(
                         key: ValueKey(_contour),
-                        original: () =>
-                            _shownOutline(_contour!).normalized(),
+                        original: () => _shownOutline(_contour!).normalized(),
                         initialName: _project.name.text.trim(),
                         order: _project.order.text.trim(),
                         client: _project.client.text.trim(),
