@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/hole_detector.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/mold_outline.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/scan_history_codec.dart';
@@ -65,5 +66,26 @@ void main() {
     final back = ScanHistoryCodec.decode(bad);
     expect(back, isNotNull);
     expect(back!.map((r) => r.id), ['2']);
+  });
+
+  test('furos vão e voltam do histórico', () {
+    final r = ScanRecord(
+      id: '9',
+      date: DateTime(2026, 12, 7),
+      name: 'Pia',
+      outline: MoldOutline(
+        const [
+          Point2D(0, 0),
+          Point2D(900, 0),
+          Point2D(900, 500),
+          Point2D(0, 500),
+        ],
+        holes: [const Hole(450, 250, 17.5).polygon()],
+      ),
+    );
+    final back = ScanHistoryCodec.decode(ScanHistoryCodec.encode([r]))!.single;
+    final h = Hole.fromPolygon(back.outline.holes.single);
+    expect(h.x, closeTo(450, 0.01));
+    expect(h.diameter, closeTo(35, 0.01));
   });
 }

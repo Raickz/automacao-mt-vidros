@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'hole_detector.dart';
 import 'homography.dart';
 import 'mold_outline.dart';
 
@@ -57,7 +58,7 @@ class SavedMoldCodec {
       if (dx.abs() > maxSizeMm || dy.abs() > maxSizeMm) return null;
       points.add(Point2D(dx, dy));
     }
-    final outline = MoldOutline(points);
+    final outline = MoldOutline(points, holes: decodeHoles(e['holes']));
     if (outline.width < 1 || outline.height < 1) return null;
     return SavedMold(
       id.length > 64 ? id.substring(0, 64) : id,
@@ -78,6 +79,41 @@ class SavedMoldCodec {
               double.parse(p.y.toStringAsFixed(2)),
             ],
         ],
+        if (m.outline.holes.isNotEmpty) 'holes': encodeHoles(m.outline.holes),
       },
   ]);
+
+  /// Most holes kept per mold (a sink and a few taps; more is not a mold).
+  static const maxHoles = 100;
+
+  /// The holes as circles `[x, y, r]` in mm: a hole is always a perfect
+  /// circle, so this is all that is needed to rebuild it.
+  static List<List<double>> encodeHoles(List<List<Point2D>> holes) => [
+    for (final ring in holes)
+      if (ring.length >= 3)
+        if (Hole.fromPolygon(ring) case final h)
+          [
+            double.parse(h.x.toStringAsFixed(2)),
+            double.parse(h.y.toStringAsFixed(2)),
+            double.parse(h.r.toStringAsFixed(2)),
+          ],
+  ];
+
+  /// The holes stored by [encodeHoles]; a malformed or absurd entry
+  /// (not numbers, NaN, outside a 10 m piece, radius <= 0) is skipped.
+  static List<List<Point2D>> decodeHoles(Object? json) {
+    if (json is! List) return const [];
+    final out = <List<Point2D>>[];
+    for (final e in json.take(maxHoles)) {
+      if (e is! List || e.length != 3) continue;
+      final [x, y, r] = e;
+      if (x is! num || y is! num || r is! num) continue;
+      final dx = x.toDouble(), dy = y.toDouble(), dr = r.toDouble();
+      if (!dx.isFinite || !dy.isFinite || !dr.isFinite) continue;
+      if (dx.abs() > maxSizeMm || dy.abs() > maxSizeMm) continue;
+      if (dr <= 0 || dr > maxSizeMm / 2) continue;
+      out.add(Hole(dx, dy, dr).polygon());
+    }
+    return out;
+  }
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'homography.dart';
 import 'mold_outline.dart';
+import 'saved_mold_codec.dart';
 
 /// One finished scan: what was measured, when, and a small picture of it.
 class ScanRecord {
@@ -75,7 +76,10 @@ class ScanHistoryCodec {
       if (dx.abs() > maxSizeMm || dy.abs() > maxSizeMm) return null;
       points.add(Point2D(dx, dy));
     }
-    final outline = MoldOutline(points);
+    final outline = MoldOutline(
+      points,
+      holes: SavedMoldCodec.decodeHoles(e['holes']),
+    );
     if (outline.width < 1 || outline.height < 1) return null;
     final thumbText = thumb is String && thumb.length <= maxThumbChars
         ? thumb
@@ -105,6 +109,8 @@ class ScanHistoryCodec {
               double.parse(p.y.toStringAsFixed(2)),
             ],
         ],
+        if (r.outline.holes.isNotEmpty)
+          'holes': SavedMoldCodec.encodeHoles(r.outline.holes),
       },
   ]);
 }
