@@ -82,6 +82,36 @@ class MoldOutline {
     ], holes: _mapHoles(f)).normalized();
   }
 
+  /// Pulls one side of the piece out by [mm]: everything beyond the middle
+  /// of the piece (on that side) moves, the rest stays, so corners and curves
+  /// keep their shape. [axisX]: the left/right sides; else the top/bottom.
+  /// [far]: the right (or bottom) side; else the left (or top). A negative
+  /// [mm] shortens the piece. Holes follow the half they are in.
+  MoldOutline stretched({
+    required bool axisX,
+    required bool far,
+    required double mm,
+  }) {
+    if (points.isEmpty) return this;
+    double v(Point2D p) => axisX ? p.x : p.y;
+    final lo = points.map(v).reduce(min), hi = points.map(v).reduce(max);
+    final mid = (lo + hi) / 2;
+    final d = far ? mm : -mm;
+    bool moves(double c) => far ? c > mid : c < mid;
+    Point2D shift(Point2D p) =>
+        axisX ? Point2D(p.x + d, p.y) : Point2D(p.x, p.y + d);
+    return MoldOutline(
+      [for (final p in points) moves(v(p)) ? shift(p) : p],
+      holes: [
+        for (final h in holes)
+          if (moves(h.map(v).reduce((a, b) => a + b) / h.length))
+            [for (final p in h) shift(p)]
+          else
+            h,
+      ],
+    ).normalized();
+  }
+
   MoldOutline flippedHorizontally() {
     Point2D f(Point2D p) => Point2D(-p.x, p.y);
     return MoldOutline([

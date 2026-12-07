@@ -166,3 +166,13 @@ aparece em "Furos encontrados" com o diâmetro e uma caixa para desmarcar. Vai
 para o SAG (círculo completo, `G3` com raio) e para o DXF (`CIRCLE`, camada
 `FUROS`) como círculo perfeito, com o diâmetro médio do anel. Furos em curva
 aberta (dobradiça) ainda não são reconhecidos.
+
+### Editar furos e esticar um lado (editor)
+
+- Reconhece também anel de caneta vermelha (mesmo com número escrito encostado) e furo já
+  furado no molde (mancha preta redonda): vale o furo, não o anel. Pode errar um furo mal
+  furado: corrija no editor.
+- **Furos**: toque no furo e arraste, ou digite X, Y e Ø (6 a 35 mm em botões); adicionar e apagar.
+  O diâmetro é o da broca e não muda quando a medida da peça muda.
+- **Esticar um lado**: escolha esquerda, direita, cima ou baixo e digite quantos cm (negativo
+  encurta). Só a metade daquele lado anda; cantos, curvas e furos dela vão junto.
