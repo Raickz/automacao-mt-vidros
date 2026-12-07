@@ -199,4 +199,34 @@ void main() {
       expect(CameraPoseEstimator.topFaceToBoard(ring, pose, 350), same(ring));
     },
   );
+
+  test('red ring with a drilled dot: the hole is the dot; writing attached', () {
+    final im = _board();
+    img.drawCircle(im, x: 150, y: 150, radius: 40, color: img.ColorRgb8(180, 30, 40));
+    img.drawCircle(im, x: 150, y: 150, radius: 41, color: img.ColorRgb8(180, 30, 40));
+    img.fillCircle(im, x: 150, y: 150, radius: 8, color: img.ColorRgb8(10, 10, 10));
+    // writing touching the ring
+    img.drawLine(im, x1: 190, y1: 150, x2: 260, y2: 120, color: img.ColorRgb8(180, 30, 40));
+    img.drawLine(im, x1: 260, y1: 120, x2: 270, y2: 170, color: img.ColorRgb8(180, 30, 40));
+    final holes = HoleDetector.detect(image: im, contourMm: _mold);
+    expect(holes.length, 1);
+    expect(holes.first.x, closeTo(150.5, 1.5));
+    expect(holes.first.r, closeTo(8, 1.5));
+  });
+
+  test('stretched pulls one side, holes follow their half', () {
+    final o = MoldOutline(
+      [Point2D(0, 0), Point2D(100, 0), Point2D(100, 50), Point2D(0, 50)],
+      holes: [Hole(20, 25, 5).polygon(), Hole(80, 25, 5).polygon()],
+    );
+    final r = o.stretched(axisX: true, far: true, mm: 300);
+    expect(r.width, closeTo(400, 1e-6));
+    expect(r.height, closeTo(50, 1e-6));
+    final xs = r.holes.map((h) => Hole.fromPolygon(h).x).toList()..sort();
+    expect(xs[0], closeTo(20, 0.01));
+    expect(xs[1], closeTo(380, 0.01));
+    final l = o.stretched(axisX: true, far: false, mm: 100);
+    expect(l.width, closeTo(200, 1e-6));
+    expect(Hole.fromPolygon(l.holes.first).x, closeTo(20, 0.01));
+  });
 }

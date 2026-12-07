@@ -51,12 +51,14 @@ class OutlinePainter extends CustomPainter {
   final bool dimensions;
   final bool grid;
   final List<Point2D> measure; // 0-2 points, in outline mm
+  final int selectedHole; // index in outline.holes, or -1
 
   OutlinePainter(
     this.outline, {
     this.dimensions = false,
     this.grid = false,
     this.measure = const [],
+    this.selectedHole = -1,
   });
 
   static const editorPad = 40.0;
@@ -105,6 +107,17 @@ class OutlinePainter extends CustomPainter {
         ..strokeWidth = dimensions ? 2 : 1.5
         ..strokeJoin = StrokeJoin.round,
     );
+    if (selectedHole >= 0 && selectedHole < o.holes.length) {
+      final c = Hole.fromPolygon(o.holes[selectedHole]);
+      canvas.drawCircle(
+        at(Point2D(c.x, c.y)),
+        c.r * f.k + 3,
+        Paint()
+          ..color = MoldScanColors.warning
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5,
+      );
+    }
     if (!dimensions) return;
 
     void label(
@@ -187,7 +200,8 @@ class OutlinePainter extends CustomPainter {
       old.outline != outline ||
       old.dimensions != dimensions ||
       old.grid != grid ||
-      old.measure != measure;
+      old.measure != measure ||
+      old.selectedHole != selectedHole;
 }
 
 /// Edits one outline (from the library or from a scan) into the piece to
@@ -292,11 +306,20 @@ class _MoldEditorState extends State<MoldEditor> {
   (MoldOutline, bool, double, bool, bool, bool)? _styledKey;
   MoldOutline? _styledCache;
   bool _busy = false;
+  // Holes, kept as a fraction of the piece's size (so they follow a resize)
+  // and a diameter in mm (the drill does not scale).
+  List<_EdHole> _holes = [];
+  int _sel = -1;
+  bool _dragging = false;
+  int _rev = 0; // bumps when a hole changes by other means than typing
+  int _side = 1; // stretch: 0 left, 1 right, 2 top, 3 bottom
+  final _stretch = TextEditingController(text: '10');
 
   @override
   void initState() {
     super.initState();
     _base = widget.original();
+    _loadHoles(_base.normalized());
     final prices = MoldStore.prices();
     _priceM2 = TextEditingController(text: prices.$1);
     _priceM = TextEditingController(text: prices.$2);
@@ -320,6 +343,7 @@ class _MoldEditorState extends State<MoldEditor> {
       _priceM2,
       _priceM,
       _qty,
+      _stretch,
     ]) {
       c.dispose();
     }
@@ -382,10 +406,66 @@ class _MoldEditorState extends State<MoldEditor> {
     var o = _styled.resized(w, h);
     if (_spline) o = o.splined();
     if (m != 0) o = o.offset(m).normalized();
-    return o;
+    return o.withHoles([
+      for (final h in _holes)
+        Hole(h.fx * o.width, h.fy * o.height, h.d / 2).polygon(),
+    ]);
+  }
+
+  void _loadHoles(MoldOutline nb, {List<_EdHole>? keep}) {
+    final w = nb.width <= 0 ? 1.0 : nb.width, h = nb.height <= 0 ? 1.0 : nb.height;
+    _holes = [
+      for (var i = 0; i < nb.holes.length; i++)
+        () {
+          final c = Hole.fromPolygon(nb.holes[i]);
+          final d = keep != null && i < keep.length ? keep[i].d : c.diameter;
+          return _EdHole(c.x / w, c.y / h, d);
+        }(),
+    ];
+    if (_sel >= _holes.length) _sel = -1;
+    _rev++;
+  }
+
+  /// Runs [f] on the base outline with the holes inside it, so turns, flips
+  /// and stretches move them too.
+  void _editBase(MoldOutline Function(MoldOutline) f) {
+    final nb = _base.normalized();
+    final withHoles = nb.withHoles([
+      for (final h in _holes)
+        Hole(h.fx * nb.width, h.fy * nb.height, 1).polygon(8),
+    ]);
+    final out = f(withHoles).normalized();
+    _base = out;
+    _loadHoles(out, keep: _holes);
   }
 
   void _changed() => setState(() => _measure = const []);
+
+  /// Pulls the chosen side out by the typed centimetres (negative shortens).
+  void _doStretch() {
+    final cm = parseDecimal(_stretch.text);
+    final w = _num(_w), h = _num(_h);
+    if (cm == null || cm == 0 || w == null || h == null) return;
+    final axisX = _side < 2, far = _side == 1 || _side == 3;
+    final mm = cm * 10;
+    final nw = axisX ? w + mm : w, nh = axisX ? h : h + mm;
+    if (nw < 10 || nh < 10 || nw > 6000 || nh > 6000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A medida final ficaria fora de 10 a 6000 mm.')),
+      );
+      return;
+    }
+    final st = _styled;
+    final scale = axisX ? w / st.width : h / st.height;
+    setState(() {
+      _editBase((o) => o.stretched(axisX: axisX, far: far, mm: mm / scale));
+      _w.text = _fmt(nw);
+      _h.text = _fmt(nh);
+      _sizeTyped = true;
+      _ratio = nh / nw;
+      _measure = const [];
+    });
+  }
 
   void _onW(String _) {
     _sizeTyped = true;
@@ -404,7 +484,7 @@ class _MoldEditorState extends State<MoldEditor> {
   void _transform(MoldOutline Function(MoldOutline) f, {bool swaps = false}) {
     final w = _num(_w), h = _num(_h);
     setState(() {
-      _base = f(_base);
+      _editBase(f);
       _measure = const [];
       // A quarter turn swaps the typed width and height.
       if (!_sizeTyped) {
@@ -618,8 +698,48 @@ class _MoldEditorState extends State<MoldEditor> {
     );
   }
 
+  /// The hole under [pos] on the preview, or -1.
+  int _holeAt(Offset pos, Size size, MoldOutline r) {
+    final o = r.normalized();
+    final f = fitOutline(size, o, OutlinePainter.editorPad);
+    var best = -1;
+    var bestD = double.infinity;
+    for (var i = 0; i < o.holes.length; i++) {
+      final c = Hole.fromPolygon(o.holes[i]);
+      final d = (Offset(f.dx + c.x * f.k, f.dy + c.y * f.k) - pos).distance;
+      if (d <= max(c.r * f.k, 14) && d < bestD) {
+        best = i;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  void _panStart(Offset pos, Size size, MoldOutline r) {
+    if (_measuring) return;
+    final i = _holeAt(pos, size, r);
+    _dragging = i >= 0;
+    if (i >= 0) setState(() => _sel = i);
+  }
+
+  void _panUpdate(Offset pos, Size size, MoldOutline r) {
+    if (!_dragging || _sel < 0 || _sel >= _holes.length) return;
+    final o = r.normalized();
+    final f = fitOutline(size, o, OutlinePainter.editorPad);
+    if (f.k <= 0 || o.width <= 0 || o.height <= 0) return;
+    setState(() {
+      _holes[_sel].fx = (((pos.dx - f.dx) / f.k) / o.width).clamp(0.0, 1.0);
+      _holes[_sel].fy = (((pos.dy - f.dy) / f.k) / o.height).clamp(0.0, 1.0);
+      _rev++;
+    });
+  }
+
   void _tapPreview(Offset pos, Size size, MoldOutline r) {
-    if (!_measuring) return;
+    if (!_measuring) {
+      final i = _holeAt(pos, size, r);
+      if (i != _sel) setState(() => _sel = i);
+      return;
+    }
     final o = r.normalized();
     final f = fitOutline(size, o, OutlinePainter.editorPad);
     if (f.k <= 0) return;
@@ -680,12 +800,17 @@ class _MoldEditorState extends State<MoldEditor> {
                     child: GestureDetector(
                       onTapUp: (d) =>
                           _tapPreview(d.localPosition, c.biggest, r),
+                      onPanStart: (d) => _panStart(d.localPosition, c.biggest, r),
+                      onPanUpdate: (d) =>
+                          _panUpdate(d.localPosition, c.biggest, r),
+                      onPanEnd: (_) => _dragging = false,
                       child: CustomPaint(
                         painter: OutlinePainter(
                           r,
                           dimensions: true,
                           grid: _grid,
                           measure: _measure,
+                          selectedHole: _sel,
                         ),
                         size: Size.infinite,
                       ),
@@ -854,6 +979,7 @@ class _MoldEditorState extends State<MoldEditor> {
               TextButton.icon(
                 onPressed: () => setState(() {
                   _base = widget.original();
+                  _loadHoles(_base.normalized());
                   _spline = _smooth = _simplify = false;
                   _regular = widget.fromScan;
                   _straightTol = 5;
@@ -863,6 +989,150 @@ class _MoldEditorState extends State<MoldEditor> {
                 }),
                 icon: const Icon(Icons.restart_alt, size: 18),
                 label: const Text('Restaurar'),
+              ),
+            ],
+          ),
+        ]),
+        _section('Furos', [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < _holes.length; i++)
+                ChoiceChip(
+                  label: Text('Furo ${i + 1} · Ø ${_fmt(_holes[i].d)}'),
+                  selected: _sel == i,
+                  onSelected: (_) => setState(() {
+                    _sel = i;
+                    _rev++;
+                  }),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 16),
+                label: const Text('Adicionar furo'),
+                onPressed: () => setState(() {
+                  _holes.add(_EdHole(0.5, 0.5, 10));
+                  _sel = _holes.length - 1;
+                  _rev++;
+                }),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _holes.isEmpty
+                ? 'Nenhum furo. Toque em Adicionar furo.'
+                : 'Toque num furo no desenho e arraste para mover, ou digite a posição.',
+            style: const TextStyle(
+              color: MoldScanColors.textSecondary,
+              fontSize: 13.5,
+            ),
+          ),
+          if (_sel >= 0 && _sel < _holes.length && r != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (final (label, get, set) in <(
+                  String,
+                  double,
+                  void Function(double)
+                )>[
+                  (
+                    'X (mm)',
+                    _holes[_sel].fx * r.width,
+                    (v) => _holes[_sel].fx = (v / r.width).clamp(0.0, 1.0),
+                  ),
+                  (
+                    'Y (mm)',
+                    _holes[_sel].fy * r.height,
+                    (v) => _holes[_sel].fy = (v / r.height).clamp(0.0, 1.0),
+                  ),
+                  ('Ø (mm)', _holes[_sel].d, (v) => _holes[_sel].d = max(1, v)),
+                ]) ...[
+                  Expanded(
+                    child: TextFormField(
+                      key: ValueKey('$label-$_sel-$_rev'),
+                      initialValue: _fmt(get),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(labelText: label),
+                      onChanged: (t) {
+                        final v = parseDecimal(t);
+                        if (v != null && v > 0) setState(() => set(v));
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final d in const [6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 30.0, 35.0])
+                  OutlinedButton(
+                    onPressed: () => setState(() {
+                      _holes[_sel].d = d;
+                      _rev++;
+                    }),
+                    child: Text('Ø ${_fmt(d)}'),
+                  ),
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    _holes.removeAt(_sel);
+                    _sel = -1;
+                    _rev++;
+                  }),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Apagar furo'),
+                ),
+              ],
+            ),
+          ],
+        ]),
+        _section('Esticar um lado', [
+          const Text(
+            'Puxa um lado para fora (ou para dentro, com número negativo): o resto da forma e os cantos ficam como estão.',
+            style: TextStyle(
+              color: MoldScanColors.textSecondary,
+              fontSize: 13.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 0, label: Text('Esquerda')),
+              ButtonSegment(value: 1, label: Text('Direita')),
+              ButtonSegment(value: 2, label: Text('Cima')),
+              ButtonSegment(value: 3, label: Text('Baixo')),
+            ],
+            selected: {_side},
+            onSelectionChanged: (s) => setState(() => _side = s.first),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _stretch,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Quanto (cm)',
+                    hintText: 'ex.: 30',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: _doStretch,
+                icon: const Icon(Icons.open_in_full, size: 18),
+                label: const Text('Esticar'),
               ),
             ],
           ),
@@ -1228,4 +1498,12 @@ class _MoldEditorState extends State<MoldEditor> {
       Text(value, style: MoldScanType.readout(20)),
     ],
   );
+}
+
+/// A hole being edited: where (fraction of the piece) and the drill size.
+class _EdHole {
+  double fx;
+  double fy;
+  double d;
+  _EdHole(this.fx, this.fy, this.d);
 }

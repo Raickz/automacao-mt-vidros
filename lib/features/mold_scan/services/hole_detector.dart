@@ -57,8 +57,6 @@ class HoleDetector {
   static const minDiameterMm = 8.0;
   static const maxDiameterMm = 500.0;
 
-  /// [notes], when given, receives a line for the user about each ring
-  /// drawn with two lines (see [mergeConcentric]).
   static List<Hole> detect({
     required img.Image image,
     required List<Point2D> contourMm,
@@ -102,26 +100,66 @@ class HoleDetector {
     if (wood < 60) return const []; // too dark a mold to see marker on
     final limit = wood * 0.40;
 
-    final dark = Uint8List(bw * bh);
-    for (var i = 0; i < dark.length; i++) {
-      if (inside[i] != 0 && lum[i] < limit && chroma[i] < 80) dark[i] = 1;
+    // Ink: black marker, or red marker (the shop's usual pen).
+    final ink = Uint8List(bw * bh);
+    final core = Uint8List(bw * bh);
+    final coreLimit = wood * 0.30;
+    for (var y = 0; y < bh; y++) {
+      for (var x = 0; x < bw; x++) {
+        final i = y * bw + x;
+        if (inside[i] == 0) continue;
+        final px = image.getPixel(bx + x, by + y);
+        final r = px.r.toInt(), g = px.g.toInt(), b = px.b.toInt();
+        final blackInk = lum[i] < limit && chroma[i] < 80;
+        final redInk = r > 110 && r - g > 55 && r - b > 45 && r > 1.6 * g;
+        if (blackInk || redInk) ink[i] = 1;
+        if (lum[i] < coreLimit && chroma[i] < 80) core[i] = 1;
+      }
     }
 
-    final seen = Uint8List(bw * bh);
     final holes = <Hole>[];
-    for (var start = 0; start < dark.length; start++) {
-      if (dark[start] == 0 || seen[start] != 0) continue;
-      final comp = _component(dark, seen, bw, bh, start);
+    final rings = <(double, double, double)>[];
+    final seen = Uint8List(bw * bh);
+    for (var start = 0; start < ink.length; start++) {
+      if (ink[start] == 0 || seen[start] != 0) continue;
+      final comp = _component(ink, seen, bw, bh, start);
       if (comp == null) continue;
-      final hole = _asRing(comp, bw, inside, bh, ppm);
-      if (hole == null) continue;
-      holes.add(
-        Hole(
-          (bx + hole.$1 + 0.5) / ppm,
-          (by + hole.$2 + 0.5) / ppm,
-          hole.$3 / ppm,
-        ),
-      );
+      final ring = _asRing(comp, bw, inside, bh, ppm);
+      if (ring != null) rings.add(ring);
+    }
+
+    // A drilled hole: a dark, round, solid blob.
+    final seenCore = Uint8List(bw * bh);
+    final blobs = <(double, double, double)>[];
+    for (var start = 0; start < core.length; start++) {
+      if (core[start] == 0 || seenCore[start] != 0) continue;
+      final comp = _component(core, seenCore, bw, bh, start);
+      if (comp == null) continue;
+      final blob = _asBlob(comp, bw, ppm);
+      if (blob != null) blobs.add(blob);
+    }
+
+    // A ring around a drilled hole stands for that hole (the true centre and
+    // size); a ring alone is the hole itself.
+    final usedBlobs = <int>{};
+    for (final ring in rings) {
+      var hit = -1;
+      for (var k = 0; k < blobs.length; k++) {
+        final dx = blobs[k].$1 - ring.$1, dy = blobs[k].$2 - ring.$2;
+        if (sqrt(dx * dx + dy * dy) < 0.5 * ring.$3 && blobs[k].$3 < ring.$3) {
+          hit = k;
+          break;
+        }
+      }
+      if (hit >= 0) {
+        usedBlobs.add(hit);
+        holes.add(_toMm(blobs[hit], bx, by, ppm));
+      } else {
+        holes.add(_toMm(ring, bx, by, ppm));
+      }
+    }
+    for (var k = 0; k < blobs.length; k++) {
+      if (!usedBlobs.contains(k)) holes.add(_toMm(blobs[k], bx, by, ppm));
     }
     final merged = mergeConcentric(holes, notes: notes);
     merged.sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
@@ -153,15 +191,35 @@ class HoleDetector {
     return kept;
   }
 
+  static Hole _toMm((double, double, double) c, int bx, int by, double ppm) =>
+      Hole((bx + c.$1) / ppm, (by + c.$2) / ppm, c.$3 / ppm);
+
+  /// (cx, cy, r) in the box's pixels when [comp] is a solid round blob.
+  static (double, double, double)? _asBlob(List<int> comp, int w, double ppm) {
+    var minx = 1 << 30, maxx = -1, miny = 1 << 30, maxy = -1;
+    var sx = 0.0, sy = 0.0;
+    for (final i in comp) {
+      final x = i % w, y = i ~/ w;
+      minx = min(minx, x);
+      maxx = max(maxx, x);
+      miny = min(miny, y);
+      maxy = max(maxy, y);
+      sx += x + 0.5;
+      sy += y + 0.5;
+    }
+    final bwPx = maxx - minx + 1, bhPx = maxy - miny + 1;
+    final minD = minDiameterMm * ppm, maxD = maxDiameterMm * ppm;
+    if (bwPx < minD || bhPx < minD || bwPx > maxD || bhPx > maxD) return null;
+    final aspect = bwPx / bhPx;
+    if (aspect < 0.7 || aspect > 1.43) return null;
+    final fill = comp.length / (pi * bwPx * bhPx / 4);
+    if (fill < 0.62 || fill > 1.2) return null;
+    return (sx / comp.length, sy / comp.length, sqrt(comp.length / pi));
+  }
+
   /// Pixels of the connected dark piece that holds [start] (marked as seen),
   /// or null when it is too small or too big to be a ring.
-  static List<int>? _component(
-    Uint8List dark,
-    Uint8List seen,
-    int w,
-    int h,
-    int start,
-  ) {
+  static List<int>? _component(Uint8List dark, Uint8List seen, int w, int h, int start) {
     final out = <int>[];
     final queue = Queue<int>()..add(start);
     seen[start] = 1;
@@ -187,7 +245,8 @@ class HoleDetector {
     return out.length < 25 ? null : out;
   }
 
-  /// (cx, cy, r) in the box's pixels when [comp] is a whole round ring.
+  /// (cx, cy, r) in the box's pixels when [comp] holds a whole round ring,
+  /// even with writing attached to it.
   static (double, double, double)? _asRing(
     List<int> comp,
     int w,
@@ -198,64 +257,126 @@ class HoleDetector {
     // Take at most ~5000 of its pixels.
     final step = max(1, comp.length ~/ 5000);
     final xs = <double>[], ys = <double>[];
-    var minx = 1 << 30, maxx = -1, miny = 1 << 30, maxy = -1;
     for (var k = 0; k < comp.length; k += step) {
       final i = comp[k];
-      final x = i % w, y = i ~/ w;
-      xs.add(x + 0.5);
-      ys.add(y + 0.5);
-      minx = min(minx, x);
-      maxx = max(maxx, x);
-      miny = min(miny, y);
-      maxy = max(maxy, y);
+      xs.add(i % w + 0.5);
+      ys.add(i ~/ w + 0.5);
     }
-    final bwPx = maxx - minx + 1, bhPx = maxy - miny + 1;
     final minD = minDiameterMm * ppm, maxD = maxDiameterMm * ppm;
-    if (bwPx < minD || bhPx < minD || bwPx > maxD || bhPx > maxD) return null;
-    final aspect = bwPx / bhPx;
-    if (aspect < 0.78 || aspect > 1.28) return null;
-
-    final fit = _fitCircle(xs, ys);
+    final direct = _fitCircle(xs, ys);
+    if (direct != null) {
+      final ok = _ringOk(xs, ys, direct, minD, maxD, w, h, inside);
+      if (ok != null) return ok;
+    }
+    final fit = _ransac(xs, ys, minD / 2, maxD / 2);
     if (fit == null) return null;
-    final (cx, cy, r) = fit;
-    if (r < minD / 2 - 1 || r > maxD / 2) return null;
+    return _ringOk(xs, ys, fit, minD, maxD, w, h, inside);
+  }
 
-    // Every pixel about the same distance from the centre...
-    var sum2 = 0.0;
-    var interior = 0;
+  /// The circle when the pixels near it form a whole, clean ring; else null.
+  static (double, double, double)? _ringOk(
+    List<double> xs,
+    List<double> ys,
+    (double, double, double) c,
+    double minD,
+    double maxD,
+    int w,
+    int h,
+    Uint8List inside,
+  ) {
+    final (cx, cy, r) = c;
+    if (r < minD / 2 - 1 || r > maxD / 2) return null;
+    final tol = max(2.5, 0.08 * r);
     final bins = List<bool>.filled(48, false);
+    var near = 0, interior = 0;
+    var sum2 = 0.0;
     for (var k = 0; k < xs.length; k++) {
       final dx = xs[k] - cx, dy = ys[k] - cy;
       final d = sqrt(dx * dx + dy * dy);
+      if (d < 0.6 * r) interior++;
+      if ((d - r).abs() > tol) continue;
+      near++;
       sum2 += (d - r) * (d - r);
-      if (d < 0.5 * r) interior++;
       var a = atan2(dy, dx);
       if (a < 0) a += 2 * pi;
       bins[min(47, (a / (2 * pi) * 48).floor())] = true;
     }
-    final std = sqrt(sum2 / xs.length);
-    if (std > max(2.2, 0.10 * r)) return null;
-    // ...all around it (a closed ring)...
+    if (near < 20) return null;
+    if (sqrt(sum2 / near) > max(2.2, 0.10 * r)) return null;
+    // all around (a closed ring), with nothing inked inside
     if (bins.where((b) => b).length < 44) return null;
-    // ...and nothing dark inside.
-    if (interior > 0.02 * xs.length) return null;
+    if (interior > 0.03 * xs.length) return null;
     // The whole circle, and a margin around it, is on the mold.
     for (var s = 0; s < 36; s++) {
       final a = 2 * pi * s / 36;
-      final px = (cx + (r + 4) * cos(a)).floor(),
-          py = (cy + (r + 4) * sin(a)).floor();
+      final px = (cx + (r + 4) * cos(a)).floor(), py = (cy + (r + 4) * sin(a)).floor();
       if (px < 0 || py < 0 || px >= w || py >= h || inside[py * w + px] == 0) {
         return null;
       }
     }
-    return (cx, cy, r);
+    return c;
+  }
+
+  /// Best circle through three random points, by how many pixels it passes
+  /// through: finds the ring among strokes attached to it.
+  static (double, double, double)? _ransac(
+    List<double> xs,
+    List<double> ys,
+    double rMin,
+    double rMax,
+  ) {
+    final n = xs.length;
+    if (n < 30) return null;
+    final rnd = Random(7);
+    (double, double, double)? best;
+    var bestCount = 0;
+    for (var it = 0; it < 400; it++) {
+      final i = rnd.nextInt(n), j = rnd.nextInt(n), k = rnd.nextInt(n);
+      final c = _circle3(xs[i], ys[i], xs[j], ys[j], xs[k], ys[k]);
+      if (c == null || c.$3 < rMin || c.$3 > rMax) continue;
+      final tol = max(2.5, 0.05 * c.$3);
+      var count = 0;
+      for (var m = 0; m < n; m++) {
+        final d = sqrt(pow(xs[m] - c.$1, 2) + pow(ys[m] - c.$2, 2));
+        if ((d - c.$3).abs() <= tol) count++;
+      }
+      if (count > bestCount) {
+        bestCount = count;
+        best = c;
+      }
+    }
+    if (best == null || bestCount < 0.3 * n) return null;
+    // Refit on the pixels near the best circle.
+    final tol = max(2.5, 0.05 * best.$3);
+    final fx = <double>[], fy = <double>[];
+    for (var m = 0; m < n; m++) {
+      final d = sqrt(pow(xs[m] - best.$1, 2) + pow(ys[m] - best.$2, 2));
+      if ((d - best.$3).abs() <= tol) {
+        fx.add(xs[m]);
+        fy.add(ys[m]);
+      }
+    }
+    return _fitCircle(fx, fy) ?? best;
+  }
+
+  static (double, double, double)? _circle3(
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    double x3,
+    double y3,
+  ) {
+    final d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2));
+    if (d.abs() < 1e-6) return null;
+    final a = x1 * x1 + y1 * y1, b = x2 * x2 + y2 * y2, c = x3 * x3 + y3 * y3;
+    final ux = (a * (y2 - y3) + b * (y3 - y1) + c * (y1 - y2)) / d;
+    final uy = (a * (x3 - x2) + b * (x1 - x3) + c * (x2 - x1)) / d;
+    return (ux, uy, sqrt(pow(x1 - ux, 2) + pow(y1 - uy, 2)));
   }
 
   /// Least-squares circle through the points (centred, algebraic).
-  static (double, double, double)? _fitCircle(
-    List<double> xs,
-    List<double> ys,
-  ) {
+  static (double, double, double)? _fitCircle(List<double> xs, List<double> ys) {
     final n = xs.length;
     var mx = 0.0, my = 0.0;
     for (var i = 0; i < n; i++) {
@@ -307,9 +428,7 @@ class HoleDetector {
         final a = poly[i], b = poly[(i + 1) % n];
         final ay = a.y * ppm, byy = b.y * ppm;
         if ((ay > py) == (byy > py)) continue;
-        xsCross.add(
-          a.x * ppm + (py - ay) * (b.x * ppm - a.x * ppm) / (byy - ay),
-        );
+        xsCross.add(a.x * ppm + (py - ay) * (b.x * ppm - a.x * ppm) / (byy - ay));
       }
       xsCross.sort();
       for (var k = 0; k + 1 < xsCross.length; k += 2) {
