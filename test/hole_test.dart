@@ -229,4 +229,18 @@ void main() {
     expect(l.width, closeTo(200, 1e-6));
     expect(Hole.fromPolygon(l.holes.first).x, closeTo(20, 0.01));
   });
+
+  test('thin faint ring around a tiny pilot dot: hole at the dot, Ø 10', () {
+    final im = _board();
+    img.drawCircle(im, x: 150, y: 150, radius: 14, color: img.ColorRgb8(125, 100, 70));
+    img.fillCircle(im, x: 151, y: 149, radius: 3, color: img.ColorRgb8(15, 5, 0));
+    // a lone dark speck without a ring is not a hole
+    img.fillCircle(im, x: 300, y: 200, radius: 3, color: img.ColorRgb8(15, 5, 0));
+    final notes = <String>[];
+    final holes = HoleDetector.detect(image: im, contourMm: _mold, notes: notes);
+    expect(holes.length, 1);
+    expect(holes.single.x, closeTo(151.5, 1.5));
+    expect(holes.single.diameter, closeTo(10, 0.01));
+    expect(notes.single, contains('Ø 10'));
+  });
 }

@@ -161,9 +161,154 @@ class HoleDetector {
     for (var k = 0; k < blobs.length; k++) {
       if (!usedBlobs.contains(k)) holes.add(_toMm(blobs[k], bx, by, ppm));
     }
+    // A tiny pilot hole inside a thin ring: the ring is only a mark, the
+    // drill size is written beside it (not read), so use the usual one.
+    final pilots = _pilotHoles(lum, inside, bw, bh, wood, ppm, bx, by);
+    var added = 0;
+    for (final p in pilots) {
+      final near = holes.any(
+        (h) => sqrt(pow(h.x - p.x, 2) + pow(h.y - p.y, 2)) < max(h.r, p.r) + 4,
+      );
+      if (!near) {
+        holes.add(p);
+        added++;
+      }
+    }
+    if (added > 0) {
+      notes?.add(
+        '$added furo${added > 1 ? 's' : ''} com marca fina e só um ponto no meio: '
+        'usei Ø ${pilotDiameterMm.round()} mm. Confira o número escrito ao lado '
+        'e corrija o Ø no editor se for outro.',
+      );
+    }
     final merged = mergeConcentric(holes, notes: notes);
     merged.sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
     return merged;
+  }
+
+  /// Drill size assumed for a pilot dot inside a thin ring (mm).
+  static const pilotDiameterMm = 10.0;
+
+  /// Small dark dots (a pilot hole) with a thin, darker ring around them
+  /// (a pen circle, even faint). Hole = the dot's centre, Ø [pilotDiameterMm].
+  static List<Hole> _pilotHoles(
+    Uint8List lum,
+    Uint8List inside,
+    int w,
+    int h,
+    int wood,
+    double ppm,
+    int bx,
+    int by,
+  ) {
+    final out = <Hole>[];
+    final dotLimit = wood * 0.50;
+    final seen = Uint8List(w * h);
+    final maxDot = (minDiameterMm * ppm).ceil() + 6; // bigger = a real blob
+    for (var start = 0; start < lum.length; start++) {
+      if (seen[start] != 0 || inside[start] == 0 || lum[start] >= dotLimit) continue;
+      // flood the dark pixels
+      final comp = <int>[];
+      final q = Queue<int>()..add(start);
+      seen[start] = 1;
+      var tooBig = false;
+      while (q.isNotEmpty) {
+        final i = q.removeFirst();
+        comp.add(i);
+        if (comp.length > 600) {
+          tooBig = true;
+          break;
+        }
+        final x = i % w, y = i ~/ w;
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            final nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            final j = ny * w + nx;
+            if (seen[j] == 0 && inside[j] != 0 && lum[j] < dotLimit) {
+              seen[j] = 1;
+              q.add(j);
+            }
+          }
+        }
+      }
+      if (tooBig || comp.length < 6) continue;
+      var minx = w, maxx = 0, miny = h, maxy = 0;
+      var sx = 0.0, sy = 0.0;
+      for (final i in comp) {
+        final x = i % w, y = i ~/ w;
+        minx = min(minx, x);
+        maxx = max(maxx, x);
+        miny = min(miny, y);
+        maxy = max(maxy, y);
+        sx += x + 0.5;
+        sy += y + 0.5;
+      }
+      final dw = maxx - minx + 1, dh = maxy - miny + 1;
+      if (dw > maxDot || dh > maxDot) continue;
+      final asp = dw / dh;
+      if (asp < 0.5 || asp > 2.0) continue;
+      final cx = sx / comp.length, cy = sy / comp.length;
+      if (!_hasThinRing(lum, inside, w, h, wood, cx, cy, ppm)) continue;
+      out.add(Hole((bx + cx) / ppm, (by + cy) / ppm, pilotDiameterMm / 2));
+    }
+    return out;
+  }
+
+  /// True when a thin dark circle (6..40 mm wide) surrounds (cx, cy): almost
+  /// every direction has a darker pixel at the same radius, and not at the
+  /// radii just inside and outside it.
+  static bool _hasThinRing(
+    Uint8List lum,
+    Uint8List inside,
+    int w,
+    int h,
+    int wood,
+    double cx,
+    double cy,
+    double ppm,
+  ) {
+    const n = 36;
+    final lo = max(5, (3 * ppm).round()), hi = max(lo + 2, (20 * ppm).round());
+    final limit = wood * 0.80;
+    double score(int r) {
+      var hit = 0, seenIn = 0;
+      for (var k = 0; k < n; k++) {
+        final a = 2 * pi * k / n;
+        var dark = false, on = false;
+        for (var d = -1; d <= 1; d++) {
+          final px = (cx + (r + d) * cos(a)).floor();
+          final py = (cy + (r + d) * sin(a)).floor();
+          if (px < 0 || py < 0 || px >= w || py >= h || inside[py * w + px] == 0) continue;
+          on = true;
+          if (lum[py * w + px] < limit) dark = true;
+        }
+        if (on) seenIn++;
+        if (dark) hit++;
+      }
+      return seenIn < n * 0.9 ? 0 : hit / n;
+    }
+
+    for (var r = lo; r <= hi; r++) {
+      if (score(r) < 0.6) continue;
+      // a thin line, not a shadow or a stain
+      if (score(r - 5) > 0.45 || score(r + 5) > 0.45) continue;
+      // clean inside: a slash or letter in there is writing (e.g. the Ø sign)
+      var dark = 0, total = 0;
+      for (var y = -r + 3; y <= r - 3; y++) {
+        for (var x = -r + 3; x <= r - 3; x++) {
+          final d = sqrt((x * x + y * y).toDouble());
+          if (d < 10 || d > r - 3) continue;
+          final px = (cx + x).floor(), py = (cy + y).floor();
+          if (px < 0 || py < 0 || px >= w || py >= h) continue;
+          total++;
+          if (lum[py * w + px] < limit) dark++;
+        }
+      }
+      if (total > 0 && dark > 0.30 * total) continue;
+      return true;
+    }
+    return false;
   }
 
   /// One hole for each ring drawn with two lines (two circles around the
