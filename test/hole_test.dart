@@ -243,4 +243,21 @@ void main() {
     expect(holes.single.diameter, closeTo(10, 0.01));
     expect(notes.single, contains('Ø 10'));
   });
+
+  test('erasedRect cuts a bump and closes the border in a straight line', () {
+    // 100x50 piece with a 20x10 label sticking out of the top-left corner
+    final o = MoldOutline(
+      [
+        Point2D(0, 0), Point2D(20, 0), Point2D(20, -10), Point2D(40, -10),
+        Point2D(40, 0), Point2D(100, 0), Point2D(100, 50), Point2D(0, 50),
+      ],
+      holes: [Hole(50, 25, 5).polygon()],
+    );
+    final r = o.erasedRect(15, -20, 45, 0)!;
+    expect(r.height, closeTo(50, 1e-6));
+    expect(r.width, closeTo(100, 1e-6));
+    expect(r.points.every((p) => p.y >= -1e-6 + r.minY), isTrue);
+    expect(r.holes.length, 1);
+    expect(o.erasedRect(200, 200, 300, 300), isNull);
+  });
 }
