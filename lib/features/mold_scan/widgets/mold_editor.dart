@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../auth/auth_scope.dart';
@@ -1655,73 +1656,99 @@ class _EraseBoxPainter extends CustomPainter {
 
 /// Preview on the left, controls on the right: the preview follows the page
 /// scroll so it stays in view while the worker edits the controls below.
-class _StickyRow extends StatefulWidget {
+class _StickyRow extends StatelessWidget {
   final Widget preview;
   final Widget controls;
   const _StickyRow({required this.preview, required this.controls});
 
   @override
-  State<_StickyRow> createState() => _StickyRowState();
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        flex: 6,
+        child: _Sticky(
+          // asking for the position here also rebuilds if it is replaced
+          scroll: Scrollable.maybeOf(context)?.position,
+          child: preview,
+        ),
+      ),
+      const SizedBox(width: 32),
+      Expanded(flex: 5, child: controls),
+    ],
+  );
 }
 
-class _StickyRowState extends State<_StickyRow> {
-  final _rowKey = GlobalKey();
-  final _previewKey = GlobalKey();
-  final _dy = ValueNotifier<double>(0);
-  ScrollPosition? _pos;
+class _Sticky extends SingleChildRenderObjectWidget {
+  final ScrollPosition? scroll;
+  const _Sticky({required this.scroll, required super.child});
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final p = Scrollable.maybeOf(context)?.position;
-    if (p != _pos) {
-      _pos?.removeListener(_update);
-      _pos = p;
-      _pos?.addListener(_update);
-    }
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSticky(scroll);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSticky r) =>
+      r.scroll = scroll;
+}
+
+/// Paints (and hit-tests) its child shifted down so that, when the page is
+/// scrolled past the top of the row, the child stays at the top of the
+/// window, never beyond the bottom of the row it sits in. Worked out at paint
+/// time, so it is never a frame behind the scroll.
+class _RenderSticky extends RenderProxyBox {
+  _RenderSticky(this._scroll);
+
+  ScrollPosition? _scroll;
+  set scroll(ScrollPosition? v) {
+    if (identical(v, _scroll)) return;
+    if (attached) _scroll?.removeListener(markNeedsPaint);
+    _scroll = v;
+    if (attached) _scroll?.addListener(markNeedsPaint);
+    markNeedsPaint();
   }
 
   @override
-  void dispose() {
-    _pos?.removeListener(_update);
-    _dy.dispose();
-    super.dispose();
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _scroll?.addListener(markNeedsPaint);
   }
 
-  void _update() {
-    final row = _rowKey.currentContext?.findRenderObject();
-    final prev = _previewKey.currentContext?.findRenderObject();
-    final view = Scrollable.maybeOf(context)?.context.findRenderObject();
-    if (row is! RenderBox || prev is! RenderBox || view is! RenderBox) return;
-    if (!row.attached || !prev.attached || !view.attached) return;
+  @override
+  void detach() {
+    _scroll?.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  double _shift() {
+    final row = parent;
+    final RenderObject? view = RenderAbstractViewport.maybeOf(this) as RenderObject?;
+    if (row is! RenderBox || view is! RenderBox || !row.hasSize) return 0;
+    if (!view.hasSize || size.height + 16 > view.size.height) return 0;
+    final room = row.size.height - size.height;
+    if (room <= 0) return 0;
     final top = row.localToGlobal(Offset.zero, ancestor: view).dy;
-    final room = row.size.height - prev.size.height;
-    // Only when the preview fits in the window with the controls beside it.
-    final fits = prev.size.height + 16 <= view.size.height;
-    _dy.value = fits && room > 0 ? (-top + 8).clamp(0.0, room) : 0;
+    return (-top + 8).clamp(0.0, room);
   }
 
   @override
-  Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _update();
-    });
-    return Row(
-      key: _rowKey,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 6,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _dy,
-            builder: (_, dy, child) =>
-                Transform.translate(offset: Offset(0, dy), child: child),
-            child: KeyedSubtree(key: _previewKey, child: widget.preview),
-          ),
-        ),
-        const SizedBox(width: 32),
-        Expanded(flex: 5, child: widget.controls),
-      ],
+  void paint(PaintingContext context, Offset offset) {
+    final c = child;
+    if (c != null) context.paintChild(c, offset + Offset(0, _shift()));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final c = child;
+    if (c == null) return false;
+    return result.addWithPaintOffset(
+      offset: Offset(0, _shift()),
+      position: position,
+      hitTest: (r, p) => c.hitTest(r, position: p),
     );
   }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) =>
+      transform.translateByDouble(0.0, _shift(), 0.0, 1.0);
 }
