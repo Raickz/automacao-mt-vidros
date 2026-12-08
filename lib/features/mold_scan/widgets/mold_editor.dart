@@ -1583,14 +1583,7 @@ class _MoldEditorState extends State<MoldEditor> {
         LayoutBuilder(
           builder: (context, c) {
             if (c.maxWidth >= 860) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 6, child: preview),
-                  const SizedBox(width: 32),
-                  Expanded(flex: 5, child: controls),
-                ],
-              );
+              return _StickyRow(preview: preview, controls: controls);
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1658,4 +1651,77 @@ class _EraseBoxPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_EraseBoxPainter o) => o.a != a || o.b != b;
+}
+
+/// Preview on the left, controls on the right: the preview follows the page
+/// scroll so it stays in view while the worker edits the controls below.
+class _StickyRow extends StatefulWidget {
+  final Widget preview;
+  final Widget controls;
+  const _StickyRow({required this.preview, required this.controls});
+
+  @override
+  State<_StickyRow> createState() => _StickyRowState();
+}
+
+class _StickyRowState extends State<_StickyRow> {
+  final _rowKey = GlobalKey();
+  final _previewKey = GlobalKey();
+  final _dy = ValueNotifier<double>(0);
+  ScrollPosition? _pos;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final p = Scrollable.maybeOf(context)?.position;
+    if (p != _pos) {
+      _pos?.removeListener(_update);
+      _pos = p;
+      _pos?.addListener(_update);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pos?.removeListener(_update);
+    _dy.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    final row = _rowKey.currentContext?.findRenderObject();
+    final prev = _previewKey.currentContext?.findRenderObject();
+    final view = Scrollable.maybeOf(context)?.context.findRenderObject();
+    if (row is! RenderBox || prev is! RenderBox || view is! RenderBox) return;
+    if (!row.attached || !prev.attached || !view.attached) return;
+    final top = row.localToGlobal(Offset.zero, ancestor: view).dy;
+    final room = row.size.height - prev.size.height;
+    // Only when the preview fits in the window with the controls beside it.
+    final fits = prev.size.height + 16 <= view.size.height;
+    _dy.value = fits && room > 0 ? (-top + 8).clamp(0.0, room) : 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _update();
+    });
+    return Row(
+      key: _rowKey,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 6,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _dy,
+            builder: (_, dy, child) =>
+                Transform.translate(offset: Offset(0, dy), child: child),
+            child: KeyedSubtree(key: _previewKey, child: widget.preview),
+          ),
+        ),
+        const SizedBox(width: 32),
+        Expanded(flex: 5, child: widget.controls),
+      ],
+    );
+  }
 }
