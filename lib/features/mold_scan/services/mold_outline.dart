@@ -112,6 +112,51 @@ class MoldOutline {
     ).normalized();
   }
 
+  /// The outline with everything inside the rectangle cut away (a scrap
+  /// stuck on the mold, a label): the border is closed with a straight line
+  /// between where it enters and leaves the rectangle. Holes are left
+  /// alone. Null when the rectangle touches nothing or too little is left.
+  MoldOutline? erasedRect(double x0, double y0, double x1, double y1) {
+    final n = points.length;
+    if (n < 3 || x1 <= x0 || y1 <= y0) return null;
+    bool inRect(Point2D p) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
+    final out = <Point2D>[];
+    var touched = false;
+    for (var i = 0; i < n; i++) {
+      final a = points[i], b = points[(i + 1) % n];
+      // Liang-Barsky: the part of a->b inside the rectangle, [t0, t1].
+      var t0 = 0.0, t1 = 1.0;
+      final dx = b.x - a.x, dy = b.y - a.y;
+      var hit = true;
+      for (final (pp, qq) in [
+        (-dx, a.x - x0),
+        (dx, x1 - a.x),
+        (-dy, a.y - y0),
+        (dy, y1 - a.y),
+      ]) {
+        if (pp == 0) {
+          if (qq < 0) hit = false;
+        } else {
+          final t = qq / pp;
+          if (pp < 0) {
+            t0 = max(t0, t);
+          } else {
+            t1 = min(t1, t);
+          }
+        }
+      }
+      if (t0 >= t1) hit = false;
+      if (!inRect(a)) out.add(a);
+      if (hit) {
+        touched = true;
+        if (t0 > 0) out.add(Point2D(a.x + dx * t0, a.y + dy * t0));
+        if (t1 < 1) out.add(Point2D(a.x + dx * t1, a.y + dy * t1));
+      }
+    }
+    if (!touched || out.length < 3) return null;
+    return MoldOutline(out, holes: holes).normalized();
+  }
+
   MoldOutline flippedHorizontally() {
     Point2D f(Point2D p) => Point2D(-p.x, p.y);
     return MoldOutline([

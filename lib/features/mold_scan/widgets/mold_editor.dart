@@ -314,6 +314,10 @@ class _MoldEditorState extends State<MoldEditor> {
   int _rev = 0; // bumps when a hole changes by other means than typing
   int _side = 1; // stretch: 0 left, 1 right, 2 top, 3 bottom
   final _stretch = TextEditingController(text: '10');
+  // Erase tool: drag a rectangle over the part that is not the mold.
+  bool _erasing = false;
+  Offset? _eraseA, _eraseB;
+  final List<(MoldOutline, List<_EdHole>, String, String, bool, double)> _eraseUndo = [];
 
   @override
   void initState() {
@@ -716,6 +720,13 @@ class _MoldEditorState extends State<MoldEditor> {
   }
 
   void _panStart(Offset pos, Size size, MoldOutline r) {
+    if (_erasing) {
+      setState(() {
+        _eraseA = pos;
+        _eraseB = pos;
+      });
+      return;
+    }
     if (_measuring) return;
     final i = _holeAt(pos, size, r);
     _dragging = i >= 0;
@@ -723,6 +734,10 @@ class _MoldEditorState extends State<MoldEditor> {
   }
 
   void _panUpdate(Offset pos, Size size, MoldOutline r) {
+    if (_erasing) {
+      if (_eraseA != null) setState(() => _eraseB = pos);
+      return;
+    }
     if (!_dragging || _sel < 0 || _sel >= _holes.length) return;
     final o = r.normalized();
     final f = fitOutline(size, o, OutlinePainter.editorPad);
@@ -734,7 +749,80 @@ class _MoldEditorState extends State<MoldEditor> {
     });
   }
 
+  void _panEnd(Size size, MoldOutline r) {
+    _dragging = false;
+    final a = _eraseA, b = _eraseB;
+    if (!_erasing || a == null || b == null) return;
+    setState(() {
+      _eraseA = null;
+      _eraseB = null;
+    });
+    if ((a - b).distance < 6) return;
+    final o = r.normalized();
+    final f = fitOutline(size, o, OutlinePainter.editorPad);
+    final w = _num(_w), h = _num(_h);
+    if (f.k <= 0 || o.width <= 0 || o.height <= 0 || w == null || h == null) return;
+    final nb = _base.normalized();
+    double bx(double px) => ((px - f.dx) / f.k) / o.width * nb.width;
+    double by(double py) => ((py - f.dy) / f.k) / o.height * nb.height;
+    final x0 = bx(min(a.dx, b.dx)), x1 = bx(max(a.dx, b.dx));
+    final y0 = by(min(a.dy, b.dy)), y1 = by(max(a.dy, b.dy));
+    if (nb.erasedRect(x0, y0, x1, y1) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nada do contorno dentro desse retângulo (ou sobraria quase nada da peça).'),
+        ),
+      );
+      return;
+    }
+    final st = _styled;
+    final sx = w / st.width, sy = h / st.height;
+    setState(() {
+      _eraseUndo.add((
+        _base,
+        [for (final e in _holes) _EdHole(e.fx, e.fy, e.d)],
+        _w.text,
+        _h.text,
+        _sizeTyped,
+        _ratio,
+      ));
+      _holes.removeWhere((e) {
+        final x = e.fx * nb.width, y = e.fy * nb.height;
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      });
+      _editBase((o) => o.erasedRect(x0, y0, x1, y1) ?? o);
+      if (!_sizeTyped) {
+        _resetSize();
+      } else {
+        final ns = _styled;
+        _w.text = _fmt(ns.width * sx);
+        _h.text = _fmt(ns.height * sy);
+        _ratio = (ns.height * sy) / (ns.width * sx);
+      }
+      _erasing = false;
+      _sel = -1;
+      _measure = const [];
+    });
+  }
+
+  void _undoErase() {
+    if (_eraseUndo.isEmpty) return;
+    final u = _eraseUndo.removeLast();
+    setState(() {
+      _base = u.$1;
+      _holes = u.$2;
+      _w.text = u.$3;
+      _h.text = u.$4;
+      _sizeTyped = u.$5;
+      _ratio = u.$6;
+      _sel = -1;
+      _rev++;
+      _measure = const [];
+    });
+  }
+
   void _tapPreview(Offset pos, Size size, MoldOutline r) {
+    if (_erasing) return;
     if (!_measuring) {
       final i = _holeAt(pos, size, r);
       if (i != _sel) setState(() => _sel = i);
@@ -776,7 +864,7 @@ class _MoldEditorState extends State<MoldEditor> {
             color: MoldScanColors.surface,
             borderRadius: BorderRadius.circular(4),
             border: Border.all(
-              color: _measuring
+              color: _measuring || _erasing
                   ? MoldScanColors.warning
                   : MoldScanColors.border,
             ),
@@ -803,16 +891,27 @@ class _MoldEditorState extends State<MoldEditor> {
                       onPanStart: (d) => _panStart(d.localPosition, c.biggest, r),
                       onPanUpdate: (d) =>
                           _panUpdate(d.localPosition, c.biggest, r),
-                      onPanEnd: (_) => _dragging = false,
-                      child: CustomPaint(
-                        painter: OutlinePainter(
-                          r,
-                          dimensions: true,
-                          grid: _grid,
-                          measure: _measure,
-                          selectedHole: _sel,
-                        ),
-                        size: Size.infinite,
+                      onPanEnd: (_) => _panEnd(c.biggest, r),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CustomPaint(
+                            painter: OutlinePainter(
+                              r,
+                              dimensions: true,
+                              grid: _grid,
+                              measure: _measure,
+                              selectedHole: _sel,
+                            ),
+                            size: Size.infinite,
+                          ),
+                          if (_eraseA != null && _eraseB != null)
+                            IgnorePointer(
+                              child: CustomPaint(
+                                painter: _EraseBoxPainter(_eraseA!, _eraseB!),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -835,6 +934,7 @@ class _MoldEditorState extends State<MoldEditor> {
               selected: _measuring,
               onSelected: (v) => setState(() {
                 _measuring = v;
+                if (v) _erasing = false;
                 _measure = const [];
               }),
             ),
@@ -1092,6 +1192,36 @@ class _MoldEditorState extends State<MoldEditor> {
               ],
             ),
           ],
+        ]),
+        _section('Apagar um pedaço', [
+          const Text(
+            'Sobrou algo colado na peça (adesivo, pedaço de madeira)? Toque em "Apagar" e arraste um retângulo no desenho cobrindo só essa parte: o contorno dentro dele some e a borda fecha em linha reta.',
+            style: TextStyle(
+              color: MoldScanColors.textSecondary,
+              fontSize: 13.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => setState(() {
+                  _erasing = !_erasing;
+                  if (_erasing) _measuring = false;
+                  _eraseA = _eraseB = null;
+                }),
+                icon: Icon(_erasing ? Icons.close : Icons.crop, size: 18),
+                label: Text(_erasing ? 'Cancelar' : 'Apagar pedaço'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _eraseUndo.isEmpty ? null : _undoErase,
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Desfazer'),
+              ),
+            ],
+          ),
         ]),
         _section('Esticar um lado', [
           const Text(
@@ -1506,4 +1636,26 @@ class _EdHole {
   double fy;
   double d;
   _EdHole(this.fx, this.fy, this.d);
+}
+
+/// The red box dragged to choose what to erase.
+class _EraseBoxPainter extends CustomPainter {
+  final Offset a, b;
+  _EraseBoxPainter(this.a, this.b);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromPoints(a, b);
+    canvas.drawRect(r, Paint()..color = const Color(0x33FF3B30));
+    canvas.drawRect(
+      r,
+      Paint()
+        ..color = const Color(0xFFFF3B30)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EraseBoxPainter o) => o.a != a || o.b != b;
 }
