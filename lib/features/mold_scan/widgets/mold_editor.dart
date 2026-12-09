@@ -1150,6 +1150,14 @@ class _MoldEditorState extends State<MoldEditor> {
             Builder(builder: (_) {
               final cx = _holes[_sel].fx * r.width, cy = _holes[_sel].fy * r.height;
               double? edge(double dx, double dy) => r.edgeDistance(cx, cy, dx, dy);
+              // measure from the border that is nearer, on each axis
+              final inf = double.infinity;
+              final nearX = (edge(-1, 0) ?? inf) <= (edge(1, 0) ?? inf)
+                  ? ('Da borda esquerda (mm)', -1.0)
+                  : ('Da borda direita (mm)', 1.0);
+              final nearY = (edge(0, -1) ?? inf) <= (edge(0, 1) ?? inf)
+                  ? ('Da borda de cima (mm)', -1.0)
+                  : ('Da borda de baixo (mm)', 1.0);
               return Row(
               children: [
                 for (final (label, get, set) in <(
@@ -1158,22 +1166,24 @@ class _MoldEditorState extends State<MoldEditor> {
                   void Function(double)
                 )>[
                   (
-                    'Da borda esquerda (mm)',
-                    edge(-1, 0) ?? _holes[_sel].fx * r.width,
+                    nearX.$1,
+                    edge(nearX.$2, 0) ?? cx,
                     (v) {
-                      final l = edge(-1, 0);
-                      if (l != null) {
-                        _holes[_sel].fx = ((cx - l + v) / r.width).clamp(0.0, 1.0);
+                      final e = edge(nearX.$2, 0);
+                      if (e != null) {
+                        _holes[_sel].fx = ((cx + nearX.$2 * e - nearX.$2 * v) / r.width)
+                            .clamp(0.0, 1.0);
                       }
                     },
                   ),
                   (
-                    'Da borda de cima (mm)',
-                    edge(0, -1) ?? _holes[_sel].fy * r.height,
+                    nearY.$1,
+                    edge(0, nearY.$2) ?? cy,
                     (v) {
-                      final u = edge(0, -1);
-                      if (u != null) {
-                        _holes[_sel].fy = ((cy - u + v) / r.height).clamp(0.0, 1.0);
+                      final e = edge(0, nearY.$2);
+                      if (e != null) {
+                        _holes[_sel].fy = ((cy + nearY.$2 * e - nearY.$2 * v) / r.height)
+                            .clamp(0.0, 1.0);
                       }
                     },
                   ),
