@@ -1131,7 +1131,26 @@ class _MoldEditorState extends State<MoldEditor> {
           ),
           if (_sel >= 0 && _sel < _holes.length && r != null) ...[
             const SizedBox(height: 10),
-            Row(
+            Builder(builder: (_) {
+              final cx = _holes[_sel].fx * r.width, cy = _holes[_sel].fy * r.height;
+              String d(double dx, double dy) {
+                final v = r.edgeDistance(cx, cy, dx, dy);
+                return v == null ? '-' : _fmt(double.parse(v.toStringAsFixed(1)));
+              }
+
+              return Text(
+                'Do centro do furo até a borda: esquerda ${d(-1, 0)} · direita ${d(1, 0)} · cima ${d(0, -1)} · baixo ${d(0, 1)} mm',
+                style: const TextStyle(
+                  color: MoldScanColors.textSecondary,
+                  fontSize: 13.5,
+                ),
+              );
+            }),
+            const SizedBox(height: 10),
+            Builder(builder: (_) {
+              final cx = _holes[_sel].fx * r.width, cy = _holes[_sel].fy * r.height;
+              double? edge(double dx, double dy) => r.edgeDistance(cx, cy, dx, dy);
+              return Row(
               children: [
                 for (final (label, get, set) in <(
                   String,
@@ -1139,14 +1158,24 @@ class _MoldEditorState extends State<MoldEditor> {
                   void Function(double)
                 )>[
                   (
-                    'X (mm)',
-                    _holes[_sel].fx * r.width,
-                    (v) => _holes[_sel].fx = (v / r.width).clamp(0.0, 1.0),
+                    'Da borda esquerda (mm)',
+                    edge(-1, 0) ?? _holes[_sel].fx * r.width,
+                    (v) {
+                      final l = edge(-1, 0);
+                      if (l != null) {
+                        _holes[_sel].fx = ((cx - l + v) / r.width).clamp(0.0, 1.0);
+                      }
+                    },
                   ),
                   (
-                    'Y (mm)',
-                    _holes[_sel].fy * r.height,
-                    (v) => _holes[_sel].fy = (v / r.height).clamp(0.0, 1.0),
+                    'Da borda de cima (mm)',
+                    edge(0, -1) ?? _holes[_sel].fy * r.height,
+                    (v) {
+                      final u = edge(0, -1);
+                      if (u != null) {
+                        _holes[_sel].fy = ((cy - u + v) / r.height).clamp(0.0, 1.0);
+                      }
+                    },
                   ),
                   ('Ø (mm)', _holes[_sel].d, (v) => _holes[_sel].d = max(1, v)),
                 ]) ...[
@@ -1167,7 +1196,8 @@ class _MoldEditorState extends State<MoldEditor> {
                   const SizedBox(width: 8),
                 ],
               ],
-            ),
+            );
+            }),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,

@@ -112,6 +112,24 @@ class MoldOutline {
     ).normalized();
   }
 
+  /// Distance from (cx, cy) to the border of the outline, going in the
+  /// direction (dx, dy) (e.g. -1, 0 = to the left); null when it never
+  /// meets the border that way. This is how far a hole sits from an edge.
+  double? edgeDistance(double cx, double cy, double dx, double dy) {
+    final n = points.length;
+    double? best;
+    for (var i = 0; i < n; i++) {
+      final a = points[i], b = points[(i + 1) % n];
+      final ex = b.x - a.x, ey = b.y - a.y;
+      final den = dx * ey - dy * ex;
+      if (den.abs() < 1e-12) continue;
+      final t = ((a.x - cx) * ey - (a.y - cy) * ex) / den;
+      final u = ((a.x - cx) * dy - (a.y - cy) * dx) / den;
+      if (t > 1e-9 && u >= 0 && u < 1 && (best == null || t < best)) best = t;
+    }
+    return best;
+  }
+
   /// The outline with everything inside the rectangle cut away (a scrap
   /// stuck on the mold, a label): the border is closed with a straight line
   /// between where it enters and leaves the rectangle. Holes are left
