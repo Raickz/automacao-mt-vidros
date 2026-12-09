@@ -260,4 +260,13 @@ void main() {
     expect(r.holes.length, 1);
     expect(o.erasedRect(200, 200, 300, 300), isNull);
   });
+
+  test('edgeDistance: how far a point is from each border', () {
+    final o = MoldOutline([Point2D(0, 0), Point2D(200, 0), Point2D(200, 100), Point2D(0, 100)]);
+    expect(o.edgeDistance(73, 73, -1, 0), closeTo(73, 1e-9));
+    expect(o.edgeDistance(73, 73, 0, -1), closeTo(73, 1e-9));
+    expect(o.edgeDistance(73, 73, 1, 0), closeTo(127, 1e-9));
+    expect(o.edgeDistance(73, 73, 0, 1), closeTo(27, 1e-9));
+    expect(o.edgeDistance(500, 50, 1, 0), isNull);
+  });
 }
