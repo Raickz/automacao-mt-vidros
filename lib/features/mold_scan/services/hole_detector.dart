@@ -84,6 +84,7 @@ class HoleDetector {
     final sample = <int>[];
     final lum = Uint8List(bw * bh);
     final chroma = Uint8List(bw * bh);
+    final red = Uint8List(bw * bh); // red marker, the shop's usual pen
     for (var y = 0; y < bh; y++) {
       for (var x = 0; x < bw; x++) {
         final px = image.getPixel(bx + x, by + y);
@@ -91,6 +92,7 @@ class HoleDetector {
         final i = y * bw + x;
         lum[i] = ((299 * r + 587 * g + 114 * b) ~/ 1000);
         chroma[i] = max(r, max(g, b)) - min(r, min(g, b));
+        if (r > 110 && r - g > 55 && r - b > 45 && r > 1.6 * g) red[i] = 1;
         if (inside[i] != 0 && (x + y * 3) % 7 == 0) sample.add(lum[i]);
       }
     }
@@ -108,11 +110,8 @@ class HoleDetector {
       for (var x = 0; x < bw; x++) {
         final i = y * bw + x;
         if (inside[i] == 0) continue;
-        final px = image.getPixel(bx + x, by + y);
-        final r = px.r.toInt(), g = px.g.toInt(), b = px.b.toInt();
         final blackInk = lum[i] < limit && chroma[i] < 80;
-        final redInk = r > 110 && r - g > 55 && r - b > 45 && r > 1.6 * g;
-        if (blackInk || redInk) ink[i] = 1;
+        if (blackInk || red[i] != 0) ink[i] = 1;
         if (lum[i] < coreLimit && chroma[i] < 80) core[i] = 1;
       }
     }

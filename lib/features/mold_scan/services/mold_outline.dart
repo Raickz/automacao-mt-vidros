@@ -86,28 +86,83 @@ class MoldOutline {
   /// of the piece (on that side) moves, the rest stays, so corners and curves
   /// keep their shape. [axisX]: the left/right sides; else the top/bottom.
   /// [far]: the right (or bottom) side; else the left (or top). A negative
-  /// [mm] shortens the piece. Holes follow the half they are in.
+  /// [mm] shortens the piece: a strip that wide, just past the middle, is
+  /// taken out and the two parts joined, so the border never crosses itself.
+  /// Holes follow the half they are in.
   MoldOutline stretched({
     required bool axisX,
     required bool far,
     required double mm,
   }) {
-    if (points.isEmpty) return this;
+    if (points.isEmpty || mm == 0) return this;
     double v(Point2D p) => axisX ? p.x : p.y;
+    Point2D at(Point2D p, double c) => axisX ? Point2D(c, p.y) : Point2D(p.x, c);
     final lo = points.map(v).reduce(min), hi = points.map(v).reduce(max);
     final mid = (lo + hi) / 2;
-    final d = far ? mm : -mm;
+    final grow = mm > 0, s = mm.abs();
+    // Where a coordinate goes. Growing: past the middle it moves out by s.
+    // Shrinking: past the middle it moves in by s, but never past the middle
+    // (the strip in between lands on the cut).
     bool moves(double c) => far ? c > mid : c < mid;
-    Point2D shift(Point2D p) =>
-        axisX ? Point2D(p.x + d, p.y) : Point2D(p.x, p.y + d);
+    double map(double c) {
+      if (!moves(c)) return c;
+      if (grow) return far ? c + s : c - s;
+      return far ? max(mid, c - s) : min(mid, c + s);
+    }
+
+    // The breaks of [map]: the middle, and (shrinking) the far end of the
+    // strip; an edge crossing one gets a point there, so each piece of it
+    // moves in one piece.
+    final breaks = [mid, if (!grow) far ? mid + s : mid - s];
+    final out = <Point2D>[];
+    void add(Point2D p) {
+      if (out.isEmpty || (p.x - out.last.x).abs() + (p.y - out.last.y).abs() > 1e-9) {
+        out.add(p);
+      }
+    }
+
+    final n = points.length;
+    for (var i = 0; i < n; i++) {
+      final a = points[i], b = points[(i + 1) % n];
+      add(at(a, map(v(a))));
+      final va = v(a), vb = v(b);
+      final ts = <double>[
+        for (final c in breaks)
+          if ((va - c) * (vb - c) < 0) (c - va) / (vb - va),
+      ]..sort();
+      for (final t in ts) {
+        final q = Point2D(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        final cq = v(q);
+        if (grow && (cq - mid).abs() < 1e-9) {
+          // the gap opened at the middle: both of its sides, in order
+          final moved = at(q, far ? mid + s : mid - s);
+          if (moves(va)) {
+            add(moved);
+            add(q);
+          } else {
+            add(q);
+            add(moved);
+          }
+        } else {
+          add(at(q, map(cq)));
+        }
+      }
+    }
+    while (out.length > 1 &&
+        (out.first.x - out.last.x).abs() + (out.first.y - out.last.y).abs() <= 1e-9) {
+      out.removeLast();
+    }
     return MoldOutline(
-      [for (final p in points) moves(v(p)) ? shift(p) : p],
+      out,
       holes: [
         for (final h in holes)
-          if (moves(h.map(v).reduce((a, b) => a + b) / h.length))
-            [for (final p in h) shift(p)]
-          else
-            h,
+          () {
+            final c = h.map(v).reduce((a, b) => a + b) / h.length;
+            final d = map(c) - c;
+            return [
+              for (final p in h) at(p, v(p) + d),
+            ];
+          }(),
       ],
     ).normalized();
   }
@@ -230,35 +285,57 @@ class MoldOutline {
     return closed.length < 3 ? this : _h(closed);
   }
 
-  /// Grows the outline by [mm] (negative shrinks it): every point moves along
-  /// its local normal. Meant for the small margins used when cutting (a few
-  /// millimeters); on tight concave corners a large margin can fold over.
+  /// Grows the outline by [mm] (negative shrinks it): every side moves out
+  /// by exactly [mm], parallel to itself, and the corners are where the moved
+  /// sides meet (a rectangle stays a rectangle, [mm] bigger on each side). A
+  /// tip sharper than ~29° is cut flat instead of sticking out.
+  /// Meant for the small margins used when cutting (a few millimeters); on
+  /// tight concave corners a large margin can fold over.
   MoldOutline offset(double mm) {
     if (mm == 0 || points.length < 3) return this;
-    final n = points.length;
+    // Repeated points have no direction: drop them.
+    final pts = <Point2D>[];
+    for (final p in points) {
+      if (pts.isEmpty || (p.x - pts.last.x).abs() + (p.y - pts.last.y).abs() > 1e-9) {
+        pts.add(p);
+      }
+    }
+    while (pts.length > 1 &&
+        (pts.first.x - pts.last.x).abs() + (pts.first.y - pts.last.y).abs() <= 1e-9) {
+      pts.removeLast();
+    }
+    final n = pts.length;
+    if (n < 3) return this;
     var area2 = 0.0;
     for (var i = 0; i < n; i++) {
-      final p = points[i], q = points[(i + 1) % n];
+      final p = pts[i], q = pts[(i + 1) % n];
       area2 += p.x * q.y - q.x * p.y;
     }
     // With y pointing down, a positive shoelace sum is clockwise on screen,
     // whose outward normal is (ty, -tx).
     final sign = area2 >= 0 ? 1.0 : -1.0;
+    // Outward unit normal of each side i (pts[i] -> pts[i + 1]).
+    final nx = List<double>.filled(n, 0), ny = List<double>.filled(n, 0);
+    for (var i = 0; i < n; i++) {
+      final a = pts[i], b = pts[(i + 1) % n];
+      final tx = b.x - a.x, ty = b.y - a.y;
+      final len = sqrt(tx * tx + ty * ty);
+      nx[i] = sign * ty / len;
+      ny[i] = -sign * tx / len;
+    }
     final out = <Point2D>[];
     for (var i = 0; i < n; i++) {
-      final prev = points[(i - 1 + n) % n], next = points[(i + 1) % n];
-      final tx = next.x - prev.x, ty = next.y - prev.y;
-      final len = sqrt(tx * tx + ty * ty);
-      if (len == 0) {
-        out.add(points[i]);
-        continue;
+      final p = pts[i], j = (i - 1 + n) % n;
+      final c = nx[j] * nx[i] + ny[j] * ny[i]; // cos of the turn
+      // Miter: (n1 + n2) / (1 + cos) * mm, length mm / cos(turn / 2).
+      // Above 4x mm (a turn over ~151°, a tip under ~29°) cut it flat.
+      if (1 + c > 0.125) {
+        final k = mm / (1 + c);
+        out.add(Point2D(p.x + (nx[j] + nx[i]) * k, p.y + (ny[j] + ny[i]) * k));
+      } else {
+        out.add(Point2D(p.x + nx[j] * mm, p.y + ny[j] * mm));
+        out.add(Point2D(p.x + nx[i] * mm, p.y + ny[i] * mm));
       }
-      out.add(
-        Point2D(
-          points[i].x + sign * ty / len * mm,
-          points[i].y - sign * tx / len * mm,
-        ),
-      );
     }
     return _h(out);
   }
