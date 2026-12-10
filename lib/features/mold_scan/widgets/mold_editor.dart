@@ -14,6 +14,7 @@ import '../services/cut_job.dart';
 import '../services/cut_report_pdf_builder.dart' deferred as report_pdf;
 import '../services/dxf_writer.dart';
 import '../services/hole_detector.dart';
+import '../services/hole_layout.dart';
 import '../services/homography.dart';
 import '../services/number_input.dart';
 import '../services/mold_outline.dart';
@@ -408,13 +409,25 @@ class _MoldEditorState extends State<MoldEditor> {
     }
     final m = _marginMm;
     if (m.abs() > min(w, h) / 4) return null;
+    return placeHolesAndMargin(_sized(w, h), [
+      for (final h in _holes) (h.fx, h.fy, h.d),
+    ], m);
+  }
+
+  /// The piece at the typed size and curve type, before the margin.
+  MoldOutline _sized(double w, double h) {
     var o = _styled.resized(w, h);
     if (_spline) o = o.splined();
-    if (m != 0) o = o.offset(m).normalized();
-    return o.withHoles([
-      for (final h in _holes)
-        Hole(h.fx * o.width, h.fy * o.height, h.d / 2).polygon(),
-    ]);
+    return o;
+  }
+
+  /// Puts hole [i] at (x, y) of the final piece [r] (with the margin).
+  void _moveHole(int i, double x, double y) {
+    final w = _num(_w), h = _num(_h);
+    if (w == null || h == null) return;
+    final f = holeFraction(_sized(w, h), _marginMm, x, y);
+    _holes[i].fx = f.$1.clamp(0.0, 1.0);
+    _holes[i].fy = f.$2.clamp(0.0, 1.0);
   }
 
   void _loadHoles(MoldOutline nb, {List<_EdHole>? keep}) {
@@ -744,8 +757,7 @@ class _MoldEditorState extends State<MoldEditor> {
     final f = fitOutline(size, o, OutlinePainter.editorPad);
     if (f.k <= 0 || o.width <= 0 || o.height <= 0) return;
     setState(() {
-      _holes[_sel].fx = (((pos.dx - f.dx) / f.k) / o.width).clamp(0.0, 1.0);
-      _holes[_sel].fy = (((pos.dy - f.dy) / f.k) / o.height).clamp(0.0, 1.0);
+      _moveHole(_sel, (pos.dx - f.dx) / f.k, (pos.dy - f.dy) / f.k);
       _rev++;
     });
   }
@@ -1132,7 +1144,8 @@ class _MoldEditorState extends State<MoldEditor> {
           if (_sel >= 0 && _sel < _holes.length && r != null) ...[
             const SizedBox(height: 10),
             Builder(builder: (_) {
-              final cx = _holes[_sel].fx * r.width, cy = _holes[_sel].fy * r.height;
+              final hc = Hole.fromPolygon(r.holes[_sel]);
+              final cx = hc.x, cy = hc.y;
               String d(double dx, double dy) {
                 final v = r.edgeDistance(cx, cy, dx, dy);
                 return v == null ? '-' : _fmt(double.parse(v.toStringAsFixed(1)));
@@ -1148,7 +1161,8 @@ class _MoldEditorState extends State<MoldEditor> {
             }),
             const SizedBox(height: 10),
             Builder(builder: (_) {
-              final cx = _holes[_sel].fx * r.width, cy = _holes[_sel].fy * r.height;
+              final hc = Hole.fromPolygon(r.holes[_sel]);
+              final cx = hc.x, cy = hc.y;
               double? edge(double dx, double dy) => r.edgeDistance(cx, cy, dx, dy);
               // measure from the border that is nearer, on each axis
               final inf = double.infinity;
@@ -1171,8 +1185,7 @@ class _MoldEditorState extends State<MoldEditor> {
                     (v) {
                       final e = edge(nearX.$2, 0);
                       if (e != null) {
-                        _holes[_sel].fx = ((cx + nearX.$2 * e - nearX.$2 * v) / r.width)
-                            .clamp(0.0, 1.0);
+                        _moveHole(_sel, cx + nearX.$2 * e - nearX.$2 * v, cy);
                       }
                     },
                   ),
@@ -1182,8 +1195,7 @@ class _MoldEditorState extends State<MoldEditor> {
                     (v) {
                       final e = edge(0, nearY.$2);
                       if (e != null) {
-                        _holes[_sel].fy = ((cy + nearY.$2 * e - nearY.$2 * v) / r.height)
-                            .clamp(0.0, 1.0);
+                        _moveHole(_sel, cx, cy + nearY.$2 * e - nearY.$2 * v);
                       }
                     },
                   ),
