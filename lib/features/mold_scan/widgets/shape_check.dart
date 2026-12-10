@@ -6,14 +6,17 @@ import '../services/size_check.dart';
 
 /// Checks the outline before it goes to the cutting table and, if something
 /// looks wrong (it crosses itself, it is tiny, its edges are wavy), says what
-/// and asks whether to go on. True: nothing wrong, or the user went on.
+/// and asks whether to go on. [extra]: more problems found by the caller
+/// (e.g. the holes). True: nothing wrong, or the user went on.
 Future<bool> confirmShape(
   BuildContext context,
   List<Point2D> contour, {
   double? expectedW,
   double? expectedH,
+  List<String> extra = const [],
 }) async {
   final problems = [
+    ...extra,
     ...SagWriter.problems(contour),
     if (contour.length >= 3)
       if (SizeCheck.problem(

@@ -557,9 +557,19 @@ class _MoldEditorState extends State<MoldEditor> {
     );
   }
 
-  void _dxf() {
+  Future<void> _dxf() async {
     final r = _result;
     if (r == null) return;
+    if (!await confirmShape(
+          context,
+          r.points,
+          expectedW: widget.expectedW,
+          expectedH: widget.expectedH,
+          extra: holeProblems(r, glassMm: _num(_glass)),
+        ) ||
+        !mounted) {
+      return;
+    }
     downloadBytes(_dxfText(r).codeUnits, '$_fileBase.dxf', 'application/dxf');
   }
 
@@ -583,6 +593,7 @@ class _MoldEditorState extends State<MoldEditor> {
           r.points,
           expectedW: widget.expectedW,
           expectedH: widget.expectedH,
+          extra: holeProblems(r, glassMm: _num(_glass)),
         ) ||
         !mounted) {
       return;
@@ -616,6 +627,7 @@ class _MoldEditorState extends State<MoldEditor> {
           r.points,
           expectedW: widget.expectedW,
           expectedH: widget.expectedH,
+          extra: holeProblems(r, glassMm: _num(_glass)),
         ) ||
         !mounted) {
       return;

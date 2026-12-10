@@ -162,4 +162,59 @@ void main() {
       }
     });
   });
+
+  group('conferência dos furos antes de cortar', () {
+    const rect = MoldOutline([
+      Point2D(0, 0),
+      Point2D(700, 0),
+      Point2D(700, 250),
+      Point2D(0, 250),
+    ]);
+    MoldOutline withHoles(List<Hole> hs) =>
+        rect.withHoles([for (final h in hs) h.polygon()]);
+
+    test('furo bem colocado: nada a dizer', () {
+      final o = withHoles([Hole(100, 100, 6)]);
+      expect(holeProblems(o, glassMm: 8), isEmpty);
+      expect(holeProblems(rect, glassMm: 8), isEmpty);
+    });
+
+    test('furo fora da peça ou cortando a borda', () {
+      expect(
+        holeProblems(withHoles([Hole(-30, 100, 6)])).single,
+        contains('fora da peça'),
+      );
+      expect(
+        holeProblems(withHoles([Hole(4, 100, 6)])).single,
+        contains('corta a borda'),
+      );
+    });
+
+    test('regras do temperado só com a espessura digitada', () {
+      // borda do furo a 10 mm da borda do vidro, vidro de 8 mm (pede 16)
+      final o = withHoles([Hole(16, 100, 6)]);
+      expect(holeProblems(o), isEmpty);
+      final p = holeProblems(o, glassMm: 8);
+      expect(p.single, contains('10 mm da borda'));
+      expect(p.single, contains('16 mm'));
+      // furo de Ø 6 em vidro de 10 mm
+      final q = holeProblems(withHoles([Hole(100, 100, 3)]), glassMm: 10);
+      expect(q.single, contains('menor que a espessura'));
+    });
+
+    test('dois furos se encostando ou perto demais', () {
+      final touch = withHoles([Hole(100, 100, 6), Hole(110, 100, 6)]);
+      expect(holeProblems(touch).single, contains('se encostam'));
+      final close = withHoles([Hole(100, 100, 6), Hole(122, 100, 6)]);
+      expect(holeProblems(close), isEmpty);
+      expect(holeProblems(close, glassMm: 8).single, contains('10 mm um do outro'));
+    });
+
+    test('valores inválidos não derrubam a conferência', () {
+      final o = rect.withHoles([
+        [const Point2D(double.nan, 1), const Point2D(2, 2), const Point2D(3, 1)],
+      ]);
+      expect(holeProblems(o, glassMm: double.nan).single, contains('inválido'));
+    });
+  });
 }

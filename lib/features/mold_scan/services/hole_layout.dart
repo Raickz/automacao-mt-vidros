@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'hole_detector.dart';
+import 'homography.dart';
 import 'mold_outline.dart';
 
 /// The piece at its final size ([sized], before the margin) with its holes
@@ -36,4 +39,84 @@ MoldOutline placeHolesAndMargin(
   }
   final w = s.width <= 0 ? 1.0 : s.width, h = s.height <= 0 ? 1.0 : s.height;
   return ((x - dx) / w, (y - dy) / h);
+}
+
+/// Checks the holes of the final piece [o] before cutting: a hole outside the
+/// glass or crossing its border, two holes that touch, and (when the glass
+/// thickness [glassMm] is known) the usual rules for tempered glass: hole at
+/// least as wide as the glass is thick, and at least 2x the thickness of
+/// glass between the hole and the edge or the next hole. Lines in Portuguese
+/// for the user; empty when all is fine.
+List<String> holeProblems(MoldOutline o, {double? glassMm}) {
+  if (o.holes.isEmpty || o.points.length < 3) return const [];
+  final e = glassMm != null && glassMm.isFinite && glassMm > 0 ? glassMm : null;
+  final holes = [for (final h in o.holes) Hole.fromPolygon(h)];
+  final out = <String>[];
+  String n(int i) => 'Furo ${i + 1} (Ø ${_mm(holes[i].diameter)})';
+  for (var i = 0; i < holes.length; i++) {
+    final h = holes[i];
+    if (!h.x.isFinite || !h.y.isFinite || !h.r.isFinite || h.r <= 0) {
+      out.add('${n(i)}: posição ou diâmetro inválido.');
+      continue;
+    }
+    final inside = _inside(o.points, h.x, h.y);
+    final gap = _borderDistance(o.points, h.x, h.y) - h.r;
+    if (!inside) {
+      out.add('${n(i)} está fora da peça.');
+    } else if (gap <= 0) {
+      out.add('${n(i)} corta a borda da peça.');
+    } else if (e != null && gap < 2 * e) {
+      out.add(
+        '${n(i)} fica a ${_mm(gap)} mm da borda: para vidro temperado de '
+        '${_mm(e)} mm o usual é pelo menos ${_mm(2 * e)} mm (2x a espessura).',
+      );
+    }
+    if (e != null && h.diameter < e) {
+      out.add(
+        '${n(i)} é menor que a espessura do vidro (${_mm(e)} mm): o temperado '
+        'costuma pedir furo de pelo menos a espessura.',
+      );
+    }
+    for (var j = i + 1; j < holes.length; j++) {
+      final k = holes[j];
+      final d = sqrt(pow(h.x - k.x, 2) + pow(h.y - k.y, 2)) - h.r - k.r;
+      if (d <= 0) {
+        out.add('Furo ${i + 1} e furo ${j + 1} se encostam.');
+      } else if (e != null && d < 2 * e) {
+        out.add(
+          'Furo ${i + 1} e furo ${j + 1} ficam a ${_mm(d)} mm um do outro: '
+          'o usual no temperado é pelo menos ${_mm(2 * e)} mm.',
+        );
+      }
+    }
+  }
+  return out;
+}
+
+String _mm(double v) =>
+    v.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
+
+bool _inside(List<Point2D> p, double x, double y) {
+  var c = false;
+  for (var i = 0, j = p.length - 1; i < p.length; j = i++) {
+    if ((p[i].y > y) != (p[j].y > y) &&
+        x < (p[j].x - p[i].x) * (y - p[i].y) / (p[j].y - p[i].y) + p[i].x) {
+      c = !c;
+    }
+  }
+  return c;
+}
+
+double _borderDistance(List<Point2D> p, double x, double y) {
+  var best = double.infinity;
+  for (var i = 0; i < p.length; i++) {
+    final a = p[i], b = p[(i + 1) % p.length];
+    final ex = b.x - a.x, ey = b.y - a.y;
+    final l2 = ex * ex + ey * ey;
+    var t = l2 == 0 ? 0.0 : ((x - a.x) * ex + (y - a.y) * ey) / l2;
+    t = t.clamp(0.0, 1.0);
+    final dx = a.x + ex * t - x, dy = a.y + ey * t - y;
+    best = min(best, sqrt(dx * dx + dy * dy));
+  }
+  return best;
 }
