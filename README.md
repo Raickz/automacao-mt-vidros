@@ -82,7 +82,8 @@ Abre por **"Ajustar medida, margem, PDF e orçamento"** (molde digitalizado) ou 
   curvas lisas com cantos certos, sem mudar a medida; o "desvio aceito como reta" (2 a 15 mm) decide quando
   um lado ondulado vira reta.
 - **Curva e margem**: polilinha ou spline; para molde digitalizado, suavizar (tira os degraus da foto) e
-  simplificar (menos segmentos, até 0,3 mm de desvio); margem de corte positiva ou negativa.
+  simplificar (menos segmentos, até 0,3 mm de desvio); margem de corte positiva ou negativa (cada lado anda a
+  margem inteira, cantos em esquadria; os furos ficam no lugar do molde).
 - **Medir** (dois toques no desenho) e **grade de 10 cm**.
 - **Orçamento rápido**: vidro por m² do retângulo (largura × altura) + borda por metro de linha de corte, ×
   quantidade. Os preços ficam salvos no aparelho.
@@ -176,3 +177,6 @@ aberta (dobradiça) ainda não são reconhecidos.
   O diâmetro é o da broca e não muda quando a medida da peça muda.
 - **Esticar um lado**: escolha esquerda, direita, cima ou baixo e digite quantos cm (negativo
   encurta). Só a metade daquele lado anda; cantos, curvas e furos dela vão junto.
+- **Conferência antes de cortar**: ao baixar DXF/SAG ou enviar para a mesa, avisa furo fora da peça,
+  cortando a borda ou encostado em outro; com a espessura digitada, avisa também o usual do temperado
+  (furo de pelo menos a espessura e 2x a espessura de vidro até a borda e entre furos).

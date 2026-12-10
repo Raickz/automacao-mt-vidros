@@ -11,6 +11,8 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
+| 2026-12-10 | Baixa (usabilidade) | Campo "Da borda ..." do furo mede da borda mais próxima e troca de lado (e perde o foco) quando o número digitado passa o furo da metade. | `widgets/mold_editor.dart` |
+| 2026-12-10 | Informativo | Mancha escura redonda (nó, parafuso, tinta) vira furo "já furado"; furo já furado em fundo claro não é visto. Dependabot desligado no repositório (a rotina não alcança osv.dev nem o banco de avisos do GitHub). | `services/hole_detector.dart`, configurações do GitHub |
 | 2026-12-07 | Baixa (precisão) | Molde redondo com um lado reto (meia-lua, mesa com corte reto) não vira mais círculo, mas a emenda reto/arco ainda sai até ~2,4 mm fora no meio do reto: reconhecer reto e arco exatos. | `services/mold_outline.dart` |
 | 2026-12-07 | Informativo | Furo desenhado com duas linhas: fica o círculo de dentro, com aviso. Falta deixar o vendedor escolher. Desempenho da detecção de furos no celular não medido. | `services/hole_detector.dart` |
 | 2026-12-03 | Média (peça trocada na mesa) | Código da forma (`.sag`) é a hora em segundos: dois celulares no mesmo segundo geram o mesmo código e na pasta SHAPE um arquivo apaga o outro. A fila já aponta o repetido; falta índice único em `codigo_forma` no banco + nova tentativa no app (precisa rodar o SQL de novo). | `services/sag_writer.dart`, `supabase/schema.sql` |
@@ -39,3 +41,7 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 - [2026-12-07](2026-12-07.md) — furos: desconto de espessura não encolhe mais o diâmetro (Ø 40 saía Ø 34 em
   MDF de 18 mm); furo com duas linhas vira um só; furos guardados em "Meus moldes" e no histórico; molde
   redondo com um lado reto não vira mais círculo inteiro (vidro saía até 15 mm maior).
+- [2026-12-10](2026-12-10.md) — margem de corte certa em peça de poucos cantos (retângulo com +3 mm saía ~1 mm
+  por lado; L e trapézio entortavam); margem não arrasta mais os furos (até 2,6 mm); encurtar um lado não
+  cruza o contorno; conferência de furos (fora da peça, na borda, colados, regras do temperado) antes do DXF,
+  SAG e mesa.
