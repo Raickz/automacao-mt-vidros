@@ -316,6 +316,12 @@ class _MoldEditorState extends State<MoldEditor> {
   int _sel = -1;
   bool _dragging = false;
   int _rev = 0; // bumps when a hole changes by other means than typing
+  // Which border the "Da borda ..." fields measure from (-1 left/top, 1
+  // right/bottom), chosen once per hole selection (_sel, _rev): typing a
+  // number that takes the hole past the middle must not switch the field to
+  // the other border (and take the focus away) mid-typing.
+  (int, int)? _nearFor;
+  double _nearSideX = -1, _nearSideY = -1;
   int _side = 1; // stretch: 0 left, 1 right, 2 top, 3 bottom
   final _stretch = TextEditingController(text: '10');
   // Erase tool: drag a rectangle over the part that is not the mold.
@@ -1186,12 +1192,18 @@ class _MoldEditorState extends State<MoldEditor> {
               final hc = Hole.fromPolygon(r.holes[_sel]);
               final cx = hc.x, cy = hc.y;
               double? edge(double dx, double dy) => r.edgeDistance(cx, cy, dx, dy);
-              // measure from the border that is nearer, on each axis
-              final inf = double.infinity;
-              final nearX = (edge(-1, 0) ?? inf) <= (edge(1, 0) ?? inf)
+              // measure from the border that is nearer, on each axis, as it
+              // was when the hole was picked (see [_nearFor])
+              if (_nearFor != (_sel, _rev)) {
+                final inf = double.infinity;
+                _nearFor = (_sel, _rev);
+                _nearSideX = (edge(-1, 0) ?? inf) <= (edge(1, 0) ?? inf) ? -1 : 1;
+                _nearSideY = (edge(0, -1) ?? inf) <= (edge(0, 1) ?? inf) ? -1 : 1;
+              }
+              final nearX = _nearSideX < 0
                   ? ('Da borda esquerda (mm)', -1.0)
                   : ('Da borda direita (mm)', 1.0);
-              final nearY = (edge(0, -1) ?? inf) <= (edge(0, 1) ?? inf)
+              final nearY = _nearSideY < 0
                   ? ('Da borda de cima (mm)', -1.0)
                   : ('Da borda de baixo (mm)', 1.0);
               return Row(
