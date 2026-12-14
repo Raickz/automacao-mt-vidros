@@ -41,6 +41,23 @@ MoldOutline placeHolesAndMargin(
   return ((x - dx) / w, (y - dy) / h);
 }
 
+/// Where the point (x, y) of a traced outline falls on the piece the editor
+/// sizes, as a fraction of the box of [styled] (the same outline with the
+/// edge options applied: straight edges, circle). The typed size measures
+/// that box, not the traced one, whose outermost pixel steps sit ~1 mm
+/// further out on each side: holes measured on the traced box landed ~1 mm
+/// off, and moved again when an edge option was switched.
+(double, double) styledFraction(MoldOutline styled, double x, double y) {
+  final w = styled.width <= 0 ? 1.0 : styled.width;
+  final h = styled.height <= 0 ? 1.0 : styled.height;
+  return ((x - styled.minX) / w, (y - styled.minY) / h);
+}
+
+/// The inverse of [styledFraction]: the point of the traced outline at
+/// (fx, fy) of the box of [styled].
+Point2D styledPoint(MoldOutline styled, double fx, double fy) =>
+    Point2D(styled.minX + fx * styled.width, styled.minY + fy * styled.height);
+
 /// Checks the holes of the final piece [o] before cutting: a hole outside the
 /// glass or crossing its border, two holes that touch, and (when the glass
 /// thickness [glassMm] is known) the usual rules for tempered glass: hole at

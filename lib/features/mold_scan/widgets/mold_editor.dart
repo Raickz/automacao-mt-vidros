@@ -308,8 +308,10 @@ class _MoldEditorState extends State<MoldEditor> {
   (MoldOutline, bool, double, bool, bool, bool)? _styledKey;
   MoldOutline? _styledCache;
   bool _busy = false;
-  // Holes, kept as a fraction of the piece's size (so they follow a resize)
-  // and a diameter in mm (the drill does not scale).
+  // Holes, kept in mm on [_base] (so they stay on the mold when the edge
+  // options change) and placed on the piece through the box of [_styled]
+  // (so they follow a resize); the diameter is in mm (the drill does not
+  // scale).
   List<_EdHole> _holes = [];
   int _sel = -1;
   bool _dragging = false;
@@ -324,8 +326,8 @@ class _MoldEditorState extends State<MoldEditor> {
   @override
   void initState() {
     super.initState();
-    _base = widget.original();
-    _loadHoles(_base.normalized());
+    _base = widget.original().normalized();
+    _loadHoles();
     final prices = MoldStore.prices();
     _priceM2 = TextEditingController(text: prices.$1);
     _priceM = TextEditingController(text: prices.$2);
@@ -409,8 +411,10 @@ class _MoldEditorState extends State<MoldEditor> {
     }
     final m = _marginMm;
     if (m.abs() > min(w, h) / 4) return null;
+    final st = _styled;
     return placeHolesAndMargin(_sized(w, h), [
-      for (final h in _holes) (h.fx, h.fy, h.d),
+      for (final h in _holes)
+        if (styledFraction(st, h.x, h.y) case (final fx, final fy)) (fx, fy, h.d),
     ], m);
   }
 
@@ -426,18 +430,20 @@ class _MoldEditorState extends State<MoldEditor> {
     final w = _num(_w), h = _num(_h);
     if (w == null || h == null) return;
     final f = holeFraction(_sized(w, h), _marginMm, x, y);
-    _holes[i].fx = f.$1.clamp(0.0, 1.0);
-    _holes[i].fy = f.$2.clamp(0.0, 1.0);
+    final p = styledPoint(_styled, f.$1.clamp(0.0, 1.0), f.$2.clamp(0.0, 1.0));
+    _holes[i].x = p.x;
+    _holes[i].y = p.y;
   }
 
-  void _loadHoles(MoldOutline nb, {List<_EdHole>? keep}) {
-    final w = nb.width <= 0 ? 1.0 : nb.width, h = nb.height <= 0 ? 1.0 : nb.height;
+  /// The holes of [_base] (normalized), keeping the typed diameters of [keep].
+  void _loadHoles({List<_EdHole>? keep}) {
+    final nb = _base;
     _holes = [
       for (var i = 0; i < nb.holes.length; i++)
         () {
           final c = Hole.fromPolygon(nb.holes[i]);
           final d = keep != null && i < keep.length ? keep[i].d : c.diameter;
-          return _EdHole(c.x / w, c.y / h, d);
+          return _EdHole(c.x, c.y, d);
         }(),
     ];
     if (_sel >= _holes.length) _sel = -1;
@@ -447,14 +453,11 @@ class _MoldEditorState extends State<MoldEditor> {
   /// Runs [f] on the base outline with the holes inside it, so turns, flips
   /// and stretches move them too.
   void _editBase(MoldOutline Function(MoldOutline) f) {
-    final nb = _base.normalized();
-    final withHoles = nb.withHoles([
-      for (final h in _holes)
-        Hole(h.fx * nb.width, h.fy * nb.height, 1).polygon(8),
+    final withHoles = _base.withHoles([
+      for (final h in _holes) Hole(h.x, h.y, 1).polygon(8),
     ]);
-    final out = f(withHoles).normalized();
-    _base = out;
-    _loadHoles(out, keep: _holes);
+    _base = f(withHoles).normalized();
+    _loadHoles(keep: _holes);
   }
 
   void _changed() => setState(() => _measure = const []);
@@ -787,11 +790,18 @@ class _MoldEditorState extends State<MoldEditor> {
     final f = fitOutline(size, o, OutlinePainter.editorPad);
     final w = _num(_w), h = _num(_h);
     if (f.k <= 0 || o.width <= 0 || o.height <= 0 || w == null || h == null) return;
-    final nb = _base.normalized();
-    double bx(double px) => ((px - f.dx) / f.k) / o.width * nb.width;
-    double by(double py) => ((py - f.dy) / f.k) / o.height * nb.height;
-    final x0 = bx(min(a.dx, b.dx)), x1 = bx(max(a.dx, b.dx));
-    final y0 = by(min(a.dy, b.dy)), y1 = by(max(a.dy, b.dy));
+    final nb = _base;
+    // Screen -> final piece (with the margin) -> traced outline, the same
+    // way the holes are placed.
+    final sized = _sized(w, h), st = _styled, m = _marginMm;
+    Point2D toBase(double px, double py) {
+      final q = holeFraction(sized, m, (px - f.dx) / f.k, (py - f.dy) / f.k);
+      return styledPoint(st, q.$1, q.$2);
+    }
+
+    final c0 = toBase(min(a.dx, b.dx), min(a.dy, b.dy));
+    final c1 = toBase(max(a.dx, b.dx), max(a.dy, b.dy));
+    final x0 = c0.x, x1 = c1.x, y0 = c0.y, y1 = c1.y;
     if (nb.erasedRect(x0, y0, x1, y1) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -800,19 +810,18 @@ class _MoldEditorState extends State<MoldEditor> {
       );
       return;
     }
-    final st = _styled;
     final sx = w / st.width, sy = h / st.height;
     setState(() {
       _eraseUndo.add((
         _base,
-        [for (final e in _holes) _EdHole(e.fx, e.fy, e.d)],
+        [for (final e in _holes) _EdHole(e.x, e.y, e.d)],
         _w.text,
         _h.text,
         _sizeTyped,
         _ratio,
       ));
       _holes.removeWhere((e) {
-        final x = e.fx * nb.width, y = e.fy * nb.height;
+        final x = e.x, y = e.y;
         return x >= x0 && x <= x1 && y >= y0 && y <= y1;
       });
       _editBase((o) => o.erasedRect(x0, y0, x1, y1) ?? o);
@@ -1103,8 +1112,8 @@ class _MoldEditorState extends State<MoldEditor> {
               ),
               TextButton.icon(
                 onPressed: () => setState(() {
-                  _base = widget.original();
-                  _loadHoles(_base.normalized());
+                  _base = widget.original().normalized();
+                  _loadHoles();
                   _spline = _smooth = _simplify = false;
                   _regular = widget.fromScan;
                   _straightTol = 5;
@@ -1136,7 +1145,8 @@ class _MoldEditorState extends State<MoldEditor> {
                 avatar: const Icon(Icons.add, size: 16),
                 label: const Text('Adicionar furo'),
                 onPressed: () => setState(() {
-                  _holes.add(_EdHole(0.5, 0.5, 10));
+                  final c = styledPoint(_styled, 0.5, 0.5);
+                  _holes.add(_EdHole(c.x, c.y, 10));
                   _sel = _holes.length - 1;
                   _rev++;
                 }),
@@ -1690,10 +1700,11 @@ class _MoldEditorState extends State<MoldEditor> {
 
 /// A hole being edited: where (fraction of the piece) and the drill size.
 class _EdHole {
-  double fx;
-  double fy;
+  // centre in mm on the editor's traced outline (_base)
+  double x;
+  double y;
   double d;
-  _EdHole(this.fx, this.fy, this.d);
+  _EdHole(this.x, this.y, this.d);
 }
 
 /// The red box dragged to choose what to erase.
