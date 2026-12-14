@@ -78,6 +78,77 @@ void main() {
     expect(s.height, closeTo(o.height, 1.0));
   });
 
+  group('spline (suave) não muda a medida nem estufa os lados', () {
+    // Distância de q até o contorno fechado o.
+    double dist(MoldOutline o, Point2D q) {
+      var best = double.infinity;
+      final p = o.points;
+      for (var i = 0; i < p.length; i++) {
+        final a = p[i], b = p[(i + 1) % p.length];
+        final ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey;
+        final t = l2 == 0
+            ? 0.0
+            : (((q.x - a.x) * ex + (q.y - a.y) * ey) / l2).clamp(0.0, 1.0);
+        best = min(best, sqrt(pow(a.x + ex * t - q.x, 2) + pow(a.y + ey * t - q.y, 2)));
+      }
+      return best;
+    }
+
+    test('toda forma da biblioteca fica na medida digitada', () {
+      for (final m in MoldCatalog.all) {
+        final o = m.outline().resized(1000, 600);
+        final s = o.splined();
+        // antes: L 1192 x 715, trapézio 1088 x 750, arco 1148 x 661
+        expect(s.width, closeTo(1000, 0.01), reason: m.name);
+        expect(s.height, closeTo(600, 0.01), reason: m.name);
+      }
+    });
+
+    test('polígonos (L, trapézio, octógono, estrela) continuam os mesmos', () {
+      for (final name in ['Forma em L', 'Trapézio', 'Octógono', 'Estrela']) {
+        final o = MoldCatalog.all
+            .firstWhere((m) => m.name == name)
+            .outline()
+            .resized(1000, 600);
+        final s = o.splined();
+        final worst = s.points.map((q) => dist(o, q)).reduce(max);
+        expect(worst, lessThan(0.01), reason: name);
+      }
+    });
+
+    test('molde da foto com bordas retas: 700 x 250 continua 700 x 250, reto', () {
+      final pts = <Point2D>[];
+      for (var x = 0.0; x < 700; x += 2) {
+        pts.add(Point2D(x, 0));
+      }
+      for (var y = 0.0; y < 250; y += 2) {
+        pts.add(Point2D(700, y));
+      }
+      for (var x = 700.0; x > 0; x -= 2) {
+        pts.add(Point2D(x, 250));
+      }
+      for (var y = 250.0; y > 0; y -= 2) {
+        pts.add(Point2D(0, y));
+      }
+      final r = MoldOutline(pts).styled(regular: true).resized(700, 250);
+      final s = r.splined();
+      // antes: 875 x 312,5 mm
+      expect(s.width, closeTo(700, 0.01));
+      expect(s.height, closeTo(250, 0.01));
+      expect(s.points.map((q) => dist(r, q)).reduce(max), lessThan(0.01));
+    });
+
+    test('curvas continuam suavizadas (círculo não vira polígono)', () {
+      final c = MoldCatalog.all.firstWhere((m) => m.name == 'Círculo').outline().resized(600, 600);
+      final s = c.splined();
+      // pontos novos entre os originais, todos no círculo de raio 300
+      expect(s.points.length, greaterThan(c.points.length));
+      for (final q in s.points) {
+        expect(sqrt(pow(q.x - 300, 2) + pow(q.y - 300, 2)), closeTo(300, 0.05));
+      }
+    });
+  });
+
   test('DXF and SVG of a resized mold carry the typed size', () {
     final o = MoldCatalog.all[6].outline().resized(1000, 500);
     final dxf = DxfWriter.write(o.points);

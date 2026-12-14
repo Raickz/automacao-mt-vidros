@@ -163,6 +163,87 @@ void main() {
     });
   });
 
+  group('furos na peça com as retas ajustadas', () {
+    // Contorno de foto de um retângulo 700 x 250 com degraus de pixel: a cada
+    // 4 mm um dente de 1,5 mm para fora. A caixa do contorno bruto fica ~0,7 mm
+    // maior por lado que a das retas ajustadas (a medida que o vendedor vê).
+    MoldOutline traced() {
+      final pts = <Point2D>[];
+      double s(double v) => v % 4 == 0 ? 1.5 : 0;
+      for (var x = 0.0; x < 700; x += 2) {
+        pts.add(Point2D(x, -s(x)));
+      }
+      for (var y = 0.0; y < 250; y += 2) {
+        pts.add(Point2D(700 + s(y), y));
+      }
+      for (var x = 700.0; x > 0; x -= 2) {
+        pts.add(Point2D(x, 250 + s(x)));
+      }
+      for (var y = 250.0; y > 0; y -= 2) {
+        pts.add(Point2D(-s(y), y));
+      }
+      return MoldOutline(pts, holes: [Hole(60, 60, 10).polygon()]).normalized();
+    }
+
+    test(
+      'furo fica à mesma distância da borda ajustada (antes ~0,6 mm fora)',
+      () {
+        final base = traced();
+        final st = base.styled(regular: true);
+        expect(
+          base.width - st.width,
+          greaterThan(1),
+          reason: 'cenário do achado',
+        );
+        final c = Hole.fromPolygon(base.holes.single);
+        // o que o editor faz: furo guardado em mm no contorno, posto na peça
+        // pela caixa das retas ajustadas
+        final f = styledFraction(st, c.x, c.y);
+        final r = placeHolesAndMargin(st.resized(st.width, st.height), [
+          (f.$1, f.$2, 20),
+        ], 0);
+        final h = Hole.fromPolygon(r.holes.single);
+        expect(h.x, closeTo(c.x - st.minX, 0.05));
+        expect(h.y, closeTo(c.y - st.minY, 0.05));
+        // antigo: fração da caixa do contorno bruto -> 0,6 mm fora
+        final old = placeHolesAndMargin(st.resized(st.width, st.height), [
+          (c.x / base.width, c.y / base.height, 20),
+        ], 0);
+        expect(
+          (Hole.fromPolygon(old.holes.single).x - (c.x - st.minX)).abs(),
+          greaterThan(0.4),
+        );
+      },
+    );
+
+    test(
+      'medida final digitada escala a posição a partir da borda ajustada',
+      () {
+        final base = traced();
+        final st = base.styled(regular: true);
+        final c = Hole.fromPolygon(base.holes.single);
+        final f = styledFraction(st, c.x, c.y);
+        final r = placeHolesAndMargin(st.resized(1400, 500), [
+          (f.$1, f.$2, 20),
+        ], 0);
+        final h = Hole.fromPolygon(r.holes.single);
+        expect(h.x, closeTo((c.x - st.minX) * 1400 / st.width, 0.05));
+        expect(h.y, closeTo((c.y - st.minY) * 500 / st.height, 0.05));
+      },
+    );
+
+    test('styledPoint desfaz styledFraction', () {
+      final st = traced().styled(regular: true);
+      final p = styledPoint(
+        st,
+        styledFraction(st, 123.4, 56.7).$1,
+        styledFraction(st, 123.4, 56.7).$2,
+      );
+      expect(p.x, closeTo(123.4, 1e-9));
+      expect(p.y, closeTo(56.7, 1e-9));
+    });
+  });
+
   group('conferência dos furos antes de cortar', () {
     const rect = MoldOutline([
       Point2D(0, 0),
@@ -207,12 +288,19 @@ void main() {
       expect(holeProblems(touch).single, contains('se encostam'));
       final close = withHoles([Hole(100, 100, 6), Hole(122, 100, 6)]);
       expect(holeProblems(close), isEmpty);
-      expect(holeProblems(close, glassMm: 8).single, contains('10 mm um do outro'));
+      expect(
+        holeProblems(close, glassMm: 8).single,
+        contains('10 mm um do outro'),
+      );
     });
 
     test('valores inválidos não derrubam a conferência', () {
       final o = rect.withHoles([
-        [const Point2D(double.nan, 1), const Point2D(2, 2), const Point2D(3, 1)],
+        [
+          const Point2D(double.nan, 1),
+          const Point2D(2, 2),
+          const Point2D(3, 1),
+        ],
       ]);
       expect(holeProblems(o, glassMm: double.nan).single, contains('inválido'));
     });

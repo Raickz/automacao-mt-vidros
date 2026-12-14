@@ -37,6 +37,10 @@ jobs:
 
       - run: flutter test
 
+      # Testes do editor (widget) no navegador: o editor usa o localStorage e
+      # não carrega na VM. O Chrome já vem no runner ubuntu do GitHub.
+      - run: flutter test --platform chrome test/web
+
       # --no-web-resources-cdn: o CanvasKit vai junto no site, sem baixar do
       # CDN do Google (funciona offline como PWA e não depende de terceiros).
       # ACTIVATION_KEY (secret do GitHub) liga a ativação por 9 números; sem ela

@@ -112,6 +112,7 @@ Antes de confiar em peças grandes, meça uma peça conhecida (por exemplo 50 ×
 flutter pub get
 flutter analyze
 flutter test        # inclui testes de ponta a ponta e de precisão com fotos sintéticas (~5 min)
+flutter test --platform chrome test/web   # testes do editor (widget) no navegador
 ```
 
 Todo PR para `main` roda analyze, testes e build (workflow `Deploy Web`); só o push em `main` publica o site

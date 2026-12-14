@@ -11,7 +11,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
-| 2026-12-10 | Baixa (usabilidade) | Campo "Da borda ..." do furo mede da borda mais próxima e troca de lado (e perde o foco) quando o número digitado passa o furo da metade. | `widgets/mold_editor.dart` |
 | 2026-12-10 | Informativo | Mancha escura redonda (nó, parafuso, tinta) vira furo "já furado"; furo já furado em fundo claro não é visto. Dependabot desligado no repositório (a rotina não alcança osv.dev nem o banco de avisos do GitHub). | `services/hole_detector.dart`, configurações do GitHub |
 | 2026-12-07 | Baixa (precisão) | Molde redondo com um lado reto (meia-lua, mesa com corte reto) não vira mais círculo, mas a emenda reto/arco ainda sai até ~2,4 mm fora no meio do reto: reconhecer reto e arco exatos. | `services/mold_outline.dart` |
 | 2026-12-07 | Informativo | Furo desenhado com duas linhas: fica o círculo de dentro, com aviso. Falta deixar o vendedor escolher. Desempenho da detecção de furos no celular não medido. | `services/hole_detector.dart` |
@@ -45,3 +44,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
   por lado; L e trapézio entortavam); margem não arrasta mais os furos (até 2,6 mm); encurtar um lado não
   cruza o contorno; conferência de furos (fora da peça, na borda, colados, regras do temperado) antes do DXF,
   SAG e mesa.
+- [2026-12-14](2026-12-14.md) — "Spline (suave)" não aumenta mais a peça (molde da foto 700 × 250 saía
+  875 × 312; L 1000 × 600 saía 1192 × 715); furo da foto medido da borda ajustada (~1 mm fora); campo
+  "Da borda ..." não troca de lado ao digitar; testes do editor no navegador e no CI.
