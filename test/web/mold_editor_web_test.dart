@@ -84,4 +84,29 @@ void main() {
     expect(field(t, 'Da borda esquerda (mm)'), '500');
     expect(find.textContaining('esquerda 500 '), findsOneWidget);
   });
+
+  testWidgets('girar e espelhar levam o furo junto', (t) async {
+    await openEditor(t);
+    await t.tap(find.text('Girar 90°'));
+    await t.pump();
+    // horário: o que estava a 60,8 da esquerda fica a 60,8 de cima, e o que
+    // estava a 60,8 de cima fica a 60,8 da direita
+    expect(field(t, 'Da borda direita (mm)'), '60,8');
+    expect(field(t, 'Da borda de cima (mm)'), '60,8');
+    await t.tap(find.text('Espelhar lados'));
+    await t.pump();
+    expect(field(t, 'Da borda esquerda (mm)'), '60,8');
+    expect(field(t, 'Da borda de cima (mm)'), '60,8');
+  });
+
+  testWidgets('Spline (suave) não aumenta a peça da foto', (t) async {
+    await openEditor(t);
+    expect(find.text('701,5 mm'), findsOneWidget);
+    expect(find.text('251,5 mm'), findsOneWidget);
+    await t.tap(find.text('Spline (suave)'));
+    await t.pump();
+    // antes: a peça com bordas retas estufava ~25% (877 x 314 mm)
+    expect(find.text('701,5 mm'), findsOneWidget);
+    expect(find.text('251,5 mm'), findsOneWidget);
+  });
 }
