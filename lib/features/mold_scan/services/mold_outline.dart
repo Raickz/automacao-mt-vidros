@@ -247,15 +247,33 @@ class MoldOutline {
   /// Smooth closed curve through the points (Catmull-Rom), with a point at
   /// least every [maxStepMm]. Sampling is dense enough that straight
   /// segments between the points are indistinguishable from the curve.
-  MoldOutline splined({double maxStepMm = 3}) {
+  ///
+  /// Corners (a turn over [cornerDegrees]) stay sharp and the sides next to
+  /// them stay straight: a plain Catmull-Rom bulges every side of a polygon
+  /// outwards (a 700 x 250 mm rectangle came out 875 x 312 mm, an L of
+  /// 1000 x 600 came out 1192 x 715). The result keeps the bounding box of
+  /// the points exactly, as every other edit does: the typed size is the
+  /// size that is cut.
+  MoldOutline splined({double maxStepMm = 3, double cornerDegrees = 30}) {
     final n = points.length;
     if (n < 3) return this;
+    final cosMax = cos(cornerDegrees * pi / 180);
+    bool isCorner(int i) {
+      final a = points[(i - 1 + n) % n], b = points[i], c = points[(i + 1) % n];
+      final ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
+      final lu = sqrt(ux * ux + uy * uy), lv = sqrt(vx * vx + vy * vy);
+      if (lu < 1e-9 || lv < 1e-9) return true;
+      return (ux * vx + uy * vy) / (lu * lv) < cosMax;
+    }
+
+    final corner = [for (var i = 0; i < n; i++) isCorner(i)];
     final out = <Point2D>[];
     for (var i = 0; i < n; i++) {
-      final p0 = points[(i - 1 + n) % n],
-          p1 = points[i],
-          p2 = points[(i + 1) % n],
-          p3 = points[(i + 2) % n];
+      final p1 = points[i], p2 = points[(i + 1) % n];
+      // At a corner the curve leaves along the side itself (no tangent
+      // borrowed from the side before the corner).
+      final p0 = corner[i] ? p1 : points[(i - 1 + n) % n];
+      final p3 = corner[(i + 1) % n] ? p2 : points[(i + 2) % n];
       final len = sqrt(pow(p2.x - p1.x, 2) + pow(p2.y - p1.y, 2));
       final steps = max(1, (len / maxStepMm).ceil());
       for (var s = 0; s < steps; s++) {
@@ -269,7 +287,15 @@ class MoldOutline {
         out.add(Point2D(c(p0.x, p1.x, p2.x, p3.x), c(p0.y, p1.y, p2.y, p3.y)));
       }
     }
-    return _h(out);
+    // What is left (a curve swinging a little past its points) is taken back
+    // to the box of the points.
+    final s = MoldOutline(out);
+    if (s.width <= 0 || s.height <= 0) return _h(out);
+    final x0 = minX, y0 = minY, sx = width / s.width, sy = height / s.height;
+    final sx0 = s.minX, sy0 = s.minY;
+    return _h([
+      for (final p in out) Point2D(x0 + (p.x - sx0) * sx, y0 + (p.y - sy0) * sy),
+    ]);
   }
 
   /// Fewer, straight segments within [toleranceMm] of the outline: the
