@@ -180,6 +180,30 @@ void main() {
       }
     });
 
+    test('SAG com números absurdos não trava a tela nem passa', () {
+      // Arco de raio 1e300: antes o laço de pontos não terminava (o
+      // navegador congelava a fila da mesa).
+      final hostile = sag.replaceFirst(
+        RegExp(r'G1X[^\r\n]*'),
+        'G2X0.000Y0.000I0.000J0.000R${'9' * 300}',
+      );
+      final watch = Stopwatch()..start();
+      expect(row().sagProblem(hostile), isNotNull);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+      // Infinito ou NaN no retângulo ou nos pontos: comparações com NaN
+      // davam "falso" e o SAG passava como bom.
+      final lines = sag.split('\r\n');
+      expect(
+        row().sagProblem(['NaN NaN', ...lines.skip(1)].join('\r\n')),
+        isNotNull,
+      );
+      final allInf = sag.replaceAllMapped(
+        RegExp(r'(G1?)X[-\d.]+Y[-\d.]+'),
+        (m) => '${m[1]}X${'9' * 400}Y${'9' * 400}',
+      );
+      expect(row().sagProblem(allInf), isNotNull);
+    });
+
     test('SAG com arcos (molde redondo) também passa', () {
       final circle = [
         for (var k = 0; k < 600; k++)
