@@ -191,6 +191,9 @@ class QueuedMold {
     if (shape == null) {
       return 'O SAG deste molde está incompleto ou não é um SAG do app.';
     }
+    if (!shape.arcsConsistent()) {
+      return 'Um arco do SAG não fecha com o próprio raio (arquivo alterado ou danificado).';
+    }
     final rings = shape.contours();
     if (rings.isEmpty || rings.any((c) => c.length < 4)) {
       return 'O SAG deste molde não tem um contorno completo.';

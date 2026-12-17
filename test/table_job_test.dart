@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/dxf_writer.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/sag_reader.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/sag_writer.dart';
 import 'package:mt_vidros_app/features/queue/table_job.dart';
 
@@ -180,6 +181,30 @@ void main() {
       }
     });
 
+    test('SAG com números absurdos não trava a tela nem passa', () {
+      // Arco de raio 1e300: antes o laço de pontos não terminava (o
+      // navegador congelava a fila da mesa).
+      final hostile = sag.replaceFirst(
+        RegExp(r'G1X[^\r\n]*'),
+        'G2X0.000Y0.000I0.000J0.000R${'9' * 300}',
+      );
+      final watch = Stopwatch()..start();
+      expect(row().sagProblem(hostile), isNotNull);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+      // Infinito ou NaN no retângulo ou nos pontos: comparações com NaN
+      // davam "falso" e o SAG passava como bom.
+      final lines = sag.split('\r\n');
+      expect(
+        row().sagProblem(['NaN NaN', ...lines.skip(1)].join('\r\n')),
+        isNotNull,
+      );
+      final allInf = sag.replaceAllMapped(
+        RegExp(r'(G1?)X[-\d.]+Y[-\d.]+'),
+        (m) => '${m[1]}X${'9' * 400}Y${'9' * 400}',
+      );
+      expect(row().sagProblem(allInf), isNotNull);
+    });
+
     test('SAG com arcos (molde redondo) também passa', () {
       final circle = [
         for (var k = 0; k < 600; k++)
@@ -195,6 +220,29 @@ void main() {
         padMm: 50,
       );
       expect(row(w: 600, h: 600).sagProblem(s), isNull);
+    });
+
+    test('arco com raio que não bate com o centro: avisa', () {
+      final circle = [
+        for (var k = 0; k < 600; k++)
+          Point2D(
+            300 + 300 * cos(2 * pi * k / 600),
+            300 + 300 * sin(2 * pi * k / 600),
+          ),
+      ];
+      final s = SagWriter.write(
+        circle,
+        rectWidth: 700,
+        rectHeight: 700,
+        padMm: 50,
+      );
+      expect(SagReader.parse(s)!.arcsConsistent(), isTrue);
+      final bad = s.replaceFirstMapped(
+        RegExp(r'(G[23]X[^\r\n]*R)([\d.]+)'),
+        (m) => '${m[1]}${(double.parse(m[2]!) + 5).toStringAsFixed(3)}',
+      );
+      expect(bad, isNot(s));
+      expect(row(w: 600, h: 600).sagProblem(bad), contains('raio'));
     });
   });
 
