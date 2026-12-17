@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/dxf_writer.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/sag_reader.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/sag_writer.dart';
 import 'package:mt_vidros_app/features/queue/table_job.dart';
 
@@ -219,6 +220,29 @@ void main() {
         padMm: 50,
       );
       expect(row(w: 600, h: 600).sagProblem(s), isNull);
+    });
+
+    test('arco com raio que não bate com o centro: avisa', () {
+      final circle = [
+        for (var k = 0; k < 600; k++)
+          Point2D(
+            300 + 300 * cos(2 * pi * k / 600),
+            300 + 300 * sin(2 * pi * k / 600),
+          ),
+      ];
+      final s = SagWriter.write(
+        circle,
+        rectWidth: 700,
+        rectHeight: 700,
+        padMm: 50,
+      );
+      expect(SagReader.parse(s)!.arcsConsistent(), isTrue);
+      final bad = s.replaceFirstMapped(
+        RegExp(r'(G[23]X[^\r\n]*R)([\d.]+)'),
+        (m) => '${m[1]}${(double.parse(m[2]!) + 5).toStringAsFixed(3)}',
+      );
+      expect(bad, isNot(s));
+      expect(row(w: 600, h: 600).sagProblem(bad), contains('raio'));
     });
   });
 

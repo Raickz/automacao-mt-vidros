@@ -79,6 +79,28 @@ class SagReader {
     return prims.isEmpty ? null : SagReader(w, h, prims);
   }
 
+  /// Whether every arc starts and ends on its own circle: the distance from
+  /// the centre (I, J) to the point before the arc and to its end point must
+  /// be the radius R, within [tolMm]. The app writes 3 decimals, so its own
+  /// arcs are off by a few thousandths at most; a file edited by hand or
+  /// damaged could say one thing in I/J and another in R, and the table's
+  /// software might follow the one this check did not draw.
+  bool arcsConsistent({double tolMm = 0.1}) {
+    Point2D? last;
+    for (final p in primitives) {
+      if (p.kind >= 2) {
+        if (last == null) return false;
+        final r0 = sqrt(pow(last.x - p.i, 2) + pow(last.y - p.j, 2));
+        final r1 = sqrt(pow(p.x - p.i, 2) + pow(p.y - p.j, 2));
+        if ((r0 - p.r).abs() > tolMm || (r1 - p.r).abs() > tolMm) {
+          return false;
+        }
+      }
+      last = Point2D(p.x, p.y);
+    }
+    return true;
+  }
+
   /// The contours as points: lines as they are, arcs every [stepMm] (a
   /// full circle when an arc ends where it starts).
   List<List<Point2D>> contours({double stepMm = 0.5}) {
