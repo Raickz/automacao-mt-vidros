@@ -132,8 +132,8 @@ class CameraPoseEstimator {
   /// base = silhouette ∩ S⁻¹(silhouette). Simply shrinking everything would
   /// over-correct the camera side.
   ///
-  /// Done on a 1px/mm raster of the outline. Without pose or thickness the
-  /// outline is returned untouched.
+  /// Done on a raster of the outline (up to 4 px/mm). Without pose or
+  /// thickness the outline is returned untouched.
   static List<Point2D> correctForThickness(
     List<Point2D> contour,
     CameraPose? pose,
@@ -143,36 +143,98 @@ class CameraPoseEstimator {
       return contour;
     }
     if (contour.length < 3) return contour;
-    final k = pose.heightMm / (pose.heightMm - thicknessMm!);
-    final nx = pose.nadirMm.x, ny = pose.nadirMm.y;
+    // The screens ask for the same correction several times per rebuild:
+    // remember the last answer (the raster below takes a few hundred ms).
+    final last = _last;
+    if (last != null &&
+        identical(last.contour, contour) &&
+        last.nadirX == pose.nadirMm.x &&
+        last.nadirY == pose.nadirMm.y &&
+        last.height == pose.heightMm &&
+        last.thickness == thicknessMm) {
+      return last.result;
+    }
+    final result = _correct(contour, pose, thicknessMm!);
+    _last = (
+      contour: contour,
+      nadirX: pose.nadirMm.x,
+      nadirY: pose.nadirMm.y,
+      height: pose.heightMm,
+      thickness: thicknessMm,
+      result: result,
+    );
+    return result;
+  }
 
-    final x0 = contour.map((p) => p.x).reduce(min).floor() - 3;
-    final y0 = contour.map((p) => p.y).reduce(min).floor() - 3;
-    final w = contour.map((p) => p.x).reduce(max).ceil() + 3 - x0;
-    final h = contour.map((p) => p.y).reduce(max).ceil() + 3 - y0;
-    final silhouette = _rasterize(contour, x0, y0, w, h);
+  static ({
+    List<Point2D> contour,
+    double nadirX,
+    double nadirY,
+    double height,
+    double thickness,
+    List<Point2D> result,
+  })?
+  _last;
 
+  static List<Point2D> _correct(
+    List<Point2D> contour,
+    CameraPose pose,
+    double thicknessMm,
+  ) {
+    final k = pose.heightMm / (pose.heightMm - thicknessMm);
+
+    // Raster resolution: 1 px/mm snapped every edge to a whole millimeter
+    // (a 250.6 mm side came out 250.9 or 249.9 — up to 1 mm off). As fine as
+    // [_maxRasterPixels] allows, up to [_maxPixelsPerMm].
+    final minX = contour.map((p) => p.x).reduce(min);
+    final minY = contour.map((p) => p.y).reduce(min);
+    final maxX = contour.map((p) => p.x).reduce(max);
+    final maxY = contour.map((p) => p.y).reduce(max);
+    final area = max(1.0, (maxX - minX + 6) * (maxY - minY + 6));
+    final s = sqrt(_maxRasterPixels / area).clamp(1.0, _maxPixelsPerMm);
+    final scaled = [for (final p in contour) Point2D(p.x * s, p.y * s)];
+    final nx = pose.nadirMm.x * s, ny = pose.nadirMm.y * s;
+
+    final x0 = (minX * s).floor() - 3;
+    final y0 = (minY * s).floor() - 3;
+    final w = (maxX * s).ceil() + 3 - x0;
+    final h = (maxY * s).ceil() + 3 - y0;
+    // Each row of the base is the silhouette's span on that row intersected
+    // with the span, scaled back by 1/k, of the row the camera sees k times
+    // farther out. Both spans come straight from the polygon (no second
+    // raster lookup), so the only rounding left is the pixel grid itself.
     final base = Uint8List(w * h);
+    final here = <double>[], there = <double>[];
     for (var y = 0; y < h; y++) {
       final cy = y0 + y + 0.5;
-      for (var x = 0; x < w; x++) {
-        final i = y * w + x;
-        if (silhouette[i] == 0) continue;
-        final cx = x0 + x + 0.5;
-        final sx = (nx + (cx - nx) * k - x0).floor();
-        final sy = (ny + (cy - ny) * k - y0).floor();
-        if (sx >= 0 &&
-            sy >= 0 &&
-            sx < w &&
-            sy < h &&
-            silhouette[sy * w + sx] != 0) {
-          base[i] = 1;
+      _crossings(scaled, cy, here);
+      if (here.length < 2) continue;
+      _crossings(scaled, ny + (cy - ny) * k, there);
+      if (there.length < 2) continue;
+      for (var j = 0; j < there.length; j++) {
+        there[j] = nx + (there[j] - nx) / k;
+      }
+      var i = 0, j = 0;
+      while (i + 1 < here.length && j + 1 < there.length) {
+        final lo = max(here[i], there[j]);
+        final hi = min(here[i + 1], there[j + 1]);
+        if (lo < hi) {
+          final from = max(0, (lo - x0 - 0.5).ceil());
+          final to = min(w - 1, (hi - x0 - 0.5).floor());
+          for (var x = from; x <= to; x++) {
+            base[y * w + x] = 1;
+          }
+        }
+        if (here[i + 1] < there[j + 1]) {
+          i += 2;
+        } else {
+          j += 2;
         }
       }
     }
 
     final largest = labelLargest(base, w, h);
-    if (largest.bestCount < 16) return contour;
+    if (largest.bestCount < 16 * s * s) return contour;
     final labels = largest.labels, best = largest.bestLabel;
     final boundary = ContourExtractor.traceBoundary(
       (x, y) => x >= 0 && y >= 0 && x < w && y < h && labels[y * w + x] == best,
@@ -181,40 +243,30 @@ class CameraPoseEstimator {
     );
     final mm = [
       for (final p in ContourExtractor.boundaryToMillimeters(boundary, 1))
-        Point2D(p.x + x0, p.y + y0),
+        Point2D((p.x + x0) / s, (p.y + y0) / s),
     ];
     return PolylineSimplifier.simplify(mm, 0.8);
   }
 
-  /// Even-odd fill of [polygon] on a grid whose pixel (0,0) covers
-  /// [x0, x0+1) x [y0, y0+1); a pixel is inside when its center is.
-  static Uint8List _rasterize(
-    List<Point2D> polygon,
-    int x0,
-    int y0,
-    int w,
-    int h,
-  ) {
-    final out = Uint8List(w * h);
-    final crossings = <double>[];
-    for (var y = 0; y < h; y++) {
-      final cy = y0 + y + 0.5;
-      crossings.clear();
-      for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-        final a = polygon[i], b = polygon[j];
-        if ((a.y > cy) != (b.y > cy)) {
-          crossings.add(a.x + (cy - a.y) * (b.x - a.x) / (b.y - a.y));
-        }
-      }
-      crossings.sort();
-      for (var c = 0; c + 1 < crossings.length; c += 2) {
-        final from = max(0, (crossings[c] - x0 - 0.5).ceil());
-        final to = min(w - 1, (crossings[c + 1] - x0 - 0.5).floor());
-        for (var x = from; x <= to; x++) {
-          out[y * w + x] = 1;
-        }
+  /// Finest raster [correctForThickness] uses (0.25 mm per pixel).
+  static const _maxPixelsPerMm = 4.0;
+
+  /// Raster size cap for [correctForThickness] (mask + labels + flood-fill
+  /// stack ≈ 9 bytes per pixel, ~36 MB): a 700 × 250 mold gets the full 4 px/mm,
+  /// a 3 × 2 m one ~1.15 px/mm.
+  static const _maxRasterPixels = 4000000.0;
+
+  /// Sorted x where the horizontal line at [y] crosses [polygon] (even-odd:
+  /// consecutive pairs are the inside spans), written into [out].
+  static void _crossings(List<Point2D> polygon, double y, List<double> out) {
+    out.clear();
+    for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      final a = polygon[i], b = polygon[j];
+      if ((a.y > y) != (b.y > y)) {
+        out.add(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
       }
     }
-    return out;
+    out.sort();
+    if (out.length.isOdd) out.removeLast();
   }
 }

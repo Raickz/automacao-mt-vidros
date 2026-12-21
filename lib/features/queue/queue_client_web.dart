@@ -180,7 +180,7 @@ class QueueClient {
       r = await _fetch(
         'GET',
         '/rest/v1/moldes?select=${_listColumns.replaceFirst('codigo_forma,', '')}'
-        '&order=criado_em.desc&limit=100$filter',
+            '&order=criado_em.desc&limit=100$filter',
         token: token,
       );
     }
@@ -200,6 +200,7 @@ class QueueClient {
       'GET',
       '/rest/v1/moldes?id=eq.${Uri.encodeQueryComponent(id)}&select=dxf',
       token: token,
+      maxBytes: _maxFileReply,
     );
     final body = r.json;
     if (r.status != 200 ||
@@ -219,6 +220,7 @@ class QueueClient {
       'GET',
       '/rest/v1/moldes?id=eq.${Uri.encodeQueryComponent(id)}&select=sag',
       token: token,
+      maxBytes: _maxFileReply,
     );
     final body = r.json;
     if (r.status != 200 || body is! List) {
@@ -260,6 +262,11 @@ class QueueClient {
 
   // ---- transport ---------------------------------------------------------
 
+  /// A SAG/DXF reply bigger than this is refused without reading it all
+  /// (JSON escaping can grow the text; [QueuedMold.maxFileChars] is the
+  /// real limit on the file itself).
+  static const _maxFileReply = 3 * QueuedMold.maxFileChars;
+
   static Future<_Reply> _fetch(
     String method,
     String path, {
@@ -268,6 +275,7 @@ class QueueClient {
     Uint8List? bytes,
     String? contentType,
     Map<String, String> extra = const {},
+    int? maxBytes,
   }) async {
     final h = web.Headers()
       ..append('apikey', _key)
@@ -288,14 +296,31 @@ class QueueClient {
             web.RequestInit(method: method, headers: h, body: body),
           )
           .toDart;
+      if (maxBytes != null) {
+        final declared = int.tryParse(res.headers.get('content-length') ?? '');
+        if (declared != null && declared > maxBytes) {
+          throw const _TooLarge();
+        }
+      }
       final buf = await res.arrayBuffer().toDart;
+      if (maxBytes != null && buf.toDart.lengthInBytes > maxBytes) {
+        throw const _TooLarge();
+      }
       return _Reply(res.status, buf.toDart.asUint8List());
+    } on _TooLarge {
+      throw const QueueException(
+        'O arquivo deste molde é grande demais (mais de 5 MB) para ser um molde do app.',
+      );
     } catch (_) {
       throw const QueueException(
         'Sem conexão com a internet. Confira o sinal e tente de novo.',
       );
     }
   }
+}
+
+class _TooLarge implements Exception {
+  const _TooLarge();
 }
 
 class _Reply {
@@ -314,7 +339,9 @@ class _Reply {
   /// The reply says the database has no `sag` / `codigo_forma` column.
   bool get mentionsNewColumns {
     final t = utf8.decode(bytes, allowMalformed: true);
-    return t.contains('codigo_forma') || t.contains("'sag'") || t.contains('.sag');
+    return t.contains('codigo_forma') ||
+        t.contains("'sag'") ||
+        t.contains('.sag');
   }
 
   String error(String fallback) {

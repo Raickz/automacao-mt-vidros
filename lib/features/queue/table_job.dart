@@ -186,7 +186,17 @@ class QueuedMold {
   /// or null when it is fine: it must read back as a .sag, with one closed
   /// outline whose size is the one shown in the queue (within 1 mm) inside
   /// the order rectangle shown (within 1 mm).
+  /// Largest SAG or DXF the queue hands to the table (a real one is a few
+  /// hundred KB at most). Anything bigger is refused before it is parsed or
+  /// saved: someone writing to the queue could otherwise make the table PC
+  /// download and chew on hundreds of MB.
+  static const maxFileChars = 5000000;
+
+  static const _tooBig =
+      'O arquivo deste molde é grande demais (mais de 5 MB) para ser um molde do app.';
+
   String? sagProblem(String sag) {
+    if (sag.length > maxFileChars) return _tooBig;
     final shape = SagReader.parse(sag);
     if (shape == null) {
       return 'O SAG deste molde está incompleto ou não é um SAG do app.';
@@ -200,7 +210,8 @@ class QueuedMold {
     }
     double extent(List<Point2D> c) {
       final xs = c.map((p) => p.x), ys = c.map((p) => p.y);
-      return (xs.reduce(max) - xs.reduce(min)) * (ys.reduce(max) - ys.reduce(min));
+      return (xs.reduce(max) - xs.reduce(min)) *
+          (ys.reduce(max) - ys.reduce(min));
     }
 
     // The outline is the biggest contour; the others are holes (circles).
@@ -209,8 +220,10 @@ class QueuedMold {
       if (identical(c, r)) continue;
       final cx = c.map((p) => p.x).reduce((a, b) => a + b) / c.length;
       final cy = c.map((p) => p.y).reduce((a, b) => a + b) / c.length;
-      final minX = r.map((p) => p.x).reduce(min), maxX = r.map((p) => p.x).reduce(max);
-      final minY = r.map((p) => p.y).reduce(min), maxY = r.map((p) => p.y).reduce(max);
+      final minX = r.map((p) => p.x).reduce(min),
+          maxX = r.map((p) => p.x).reduce(max);
+      final minY = r.map((p) => p.y).reduce(min),
+          maxY = r.map((p) => p.y).reduce(max);
       if (cx < minX || cx > maxX || cy < minY || cy > maxY) {
         return 'Um furo do SAG está fora do desenho do molde.';
       }
@@ -242,6 +255,7 @@ class QueuedMold {
   /// shown in the queue, within 1 mm. Catches a file cut short in transit or
   /// a row edited by hand whose numbers no longer match the drawing.
   String? dxfProblem(String dxf) {
+    if (dxf.length > maxFileChars) return _tooBig;
     final size = DxfWriter.lineExtents(dxf);
     if (size == null) {
       return 'O DXF deste molde está incompleto ou não é um DXF do app.';

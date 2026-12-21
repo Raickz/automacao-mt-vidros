@@ -132,6 +132,60 @@ void main() {
       expect(xs.reduce(min), closeTo(3000 - 3000 * 2475 / 2500, 1.5));
     });
 
+    test(
+      'espessura: medida quebrada não é arredondada ao milímetro inteiro',
+      () {
+        // Antes (grade de 1 px/mm) cada lado caía num milímetro inteiro:
+        // 1000,2 × 600,7 com 3 mm saía 998,9 × 600,9 (o certo é 998,7 × 599,8).
+        for (final (w, h) in [
+          (700.4, 250.6),
+          (700.5, 250.5),
+          (1000.2, 600.7),
+        ]) {
+          for (final t in [3.0, 18.0]) {
+            final pose = CameraPose(
+              nadirMm: Point2D(100.3 + w / 2, 80.2 + h / 2),
+              heightMm: 2000,
+            );
+            final fixed = extent(
+              CameraPoseEstimator.correctForThickness(
+                rect(100.3, 80.2, w, h),
+                pose,
+                t,
+              ),
+            );
+            final shrink = (2000 - t) / 2000;
+            expect(
+              fixed.width,
+              closeTo(w * shrink, 0.35),
+              reason: '$w x $h, $t mm',
+            );
+            expect(
+              fixed.height,
+              closeTo(h * shrink, 0.35),
+              reason: '$w x $h, $t mm',
+            );
+          }
+        }
+      },
+    );
+
+    test('espessura: a mesma pergunta devolve a mesma resposta guardada', () {
+      const pose = CameraPose(nadirMm: Point2D(350, 125), heightMm: 2000);
+      final contour = rect(0, 0, 700, 250);
+      final a = CameraPoseEstimator.correctForThickness(contour, pose, 18);
+      expect(
+        identical(
+          CameraPoseEstimator.correctForThickness(contour, pose, 18),
+          a,
+        ),
+        isTrue,
+      );
+      final other = CameraPoseEstimator.correctForThickness(contour, pose, 3);
+      expect(identical(other, a), isFalse);
+      expect(extent(other).width, closeTo(700 * 1997 / 2000, 0.35));
+    });
+
     test('espessura: sem pose ou sem espessura, nada muda', () {
       const pose = CameraPose(nadirMm: Point2D(1000, 500), heightMm: 2500);
       final contour = rect(0, 0, 2000, 1000);
