@@ -162,6 +162,11 @@ void main() {
       expect(row().sagProblem(sag.replaceAll('\r\n', '\n')), isNull);
     });
 
+    test('arquivo gigante: recusado antes de ler', () {
+      final huge = '$sag${' ' * QueuedMold.maxFileChars}';
+      expect(row().sagProblem(huge), contains('grande demais'));
+    });
+
     test('medida ou retângulo diferente da fila: avisa', () {
       expect(row(w: 702).sagProblem(sag), contains('700'));
       expect(row(h: 252.5).sagProblem(sag), isNotNull);
@@ -261,6 +266,14 @@ void main() {
       expect(size.$2, closeTo(250, 1e-9));
       expect(row().dxfProblem(dxf), isNull);
       expect(row().dxfProblem(dxf.replaceAll('\n', '\r\n')), isNull);
+    });
+
+    test('arquivo gigante: recusado antes de ler', () {
+      // Um DXF válido com 6 MB de comentário no fim (quem escreve na fila
+      // podia fazer o PC da mesa baixar e processar centenas de MB).
+      final huge = '$dxf${'999\n${'x' * 999}\n' * 6000}';
+      expect(huge.length, greaterThan(QueuedMold.maxFileChars));
+      expect(row().dxfProblem(huge), contains('grande demais'));
     });
 
     test('medida da fila diferente do desenho: avisa', () {
