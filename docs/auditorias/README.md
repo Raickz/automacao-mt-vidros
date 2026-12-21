@@ -11,7 +11,7 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
-| 2026-12-17 | Baixa (segurança) | SAG/DXF baixado da fila é lido inteiro na memória, sem limite de tamanho. | `queue/queue_client_web.dart`, `queue/queue_ui.dart` |
+| 2026-12-21 | Informativo (desempenho) | Desconto de espessura agora usa grade mais fina (~0,3 s por cálculo na VM, guardado entre redesenhos); medir no navegador com molde de 3 m. | `services/camera_pose.dart` |
 | 2026-12-10 | Informativo | Mancha escura redonda (nó, parafuso, tinta) vira furo "já furado"; furo já furado em fundo claro não é visto. Dependabot desligado no repositório (a rotina não alcança osv.dev nem o banco de avisos do GitHub). | `services/hole_detector.dart`, configurações do GitHub |
 | 2026-12-07 | Baixa (precisão) | Molde redondo com um lado reto (meia-lua, mesa com corte reto) não vira mais círculo, mas a emenda reto/arco ainda sai até ~2,4 mm fora no meio do reto: reconhecer reto e arco exatos. | `services/mold_outline.dart` |
 | 2026-12-07 | Informativo | Furo desenhado com duas linhas: fica o círculo de dentro, com aviso. Falta deixar o vendedor escolher. Desempenho da detecção de furos no celular não medido. | `services/hole_detector.dart` |
@@ -50,3 +50,5 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
   "Da borda ..." não troca de lado ao digitar; testes do editor no navegador e no CI.
 - [2026-12-17](2026-12-17.md) — fila da mesa: SAG com raio absurdo não congela mais a tela; `NaN`/infinito
   no SAG não passa mais na conferência; arco cujo raio não bate com o centro é barrado antes da mesa.
+- [2026-12-21](2026-12-21.md) — desconto de espessura não arredonda mais cada lado ao milímetro inteiro (até
+  ~1 mm de erro na peça); SAG/DXF acima de 5 MB na fila da mesa é recusado antes de ler.
