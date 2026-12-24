@@ -56,6 +56,9 @@ class SagWriter {
     if (points.any((p) => !p.x.isFinite || !p.y.isFinite)) {
       throw ArgumentError('Contorno com coordenada inválida (NaN/infinito).');
     }
+    // A hole with no points, NaN or a radius <= 0 would write "NaN" or a
+    // zero circle into the file: refuse it like a broken outline.
+    Hole.checkRings(holes);
     final ring = _prepare(points, padMm);
     final prims = _fit(ring);
 

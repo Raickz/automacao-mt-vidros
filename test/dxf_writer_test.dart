@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/cut_job.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/dxf_writer.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/hole_detector.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
+import 'package:mt_vidros_app/features/mold_scan/services/sag_writer.dart';
 
 List<String> codes(String dxf) =>
     dxf.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
@@ -174,8 +176,12 @@ void main() {
       Point2D(110, 10),
       Point2D(110, 60),
     ], padMm: 50);
-    final xs = RegExp(r'\n10\n([\d.]+)').allMatches(dxf).map((m) => double.parse(m[1]!));
-    final ys = RegExp(r'\n20\n([\d.]+)').allMatches(dxf).map((m) => double.parse(m[1]!));
+    final xs = RegExp(r'\n10\n([\d.]+)')
+        .allMatches(dxf)
+        .map((m) => double.parse(m[1]!));
+    final ys = RegExp(r'\n20\n([\d.]+)')
+        .allMatches(dxf)
+        .map((m) => double.parse(m[1]!));
     expect(xs.reduce((a, b) => a < b ? a : b), 50);
     expect(ys.reduce((a, b) => a < b ? a : b), 50);
     expect(
@@ -183,4 +189,41 @@ void main() {
       'Pedido130918_Espelho_4mm.dxf',
     );
   });
+
+  test(
+    'furo inválido (vazio, NaN, raio zero) é recusado ao escrever DXF e SAG',
+    () {
+      const sq = [
+        Point2D(0, 0),
+        Point2D(100, 0),
+        Point2D(100, 100),
+        Point2D(0, 100),
+      ];
+      final bad = <List<Point2D>>[
+        const [],
+        const [Point2D(50, 50), Point2D(51, 50)],
+        const [Point2D(double.nan, 50), Point2D(60, 50), Point2D(55, 60)],
+        const [Point2D(50, 50), Point2D(50, 50), Point2D(50, 50)],
+      ];
+      for (final ring in bad) {
+        expect(() => DxfWriter.write(sq, holes: [ring]), throwsArgumentError);
+        expect(
+          () => SagWriter.write(
+            sq,
+            rectWidth: 200,
+            rectHeight: 200,
+            holes: [ring],
+          ),
+          throwsArgumentError,
+        );
+      }
+      // A real hole still goes through.
+      final ok = Hole(50, 50, 10).polygon();
+      expect(DxfWriter.write(sq, holes: [ok]), contains('CIRCLE'));
+      expect(
+        SagWriter.write(sq, rectWidth: 200, rectHeight: 200, holes: [ok]),
+        contains('G3'),
+      );
+    },
+  );
 }
