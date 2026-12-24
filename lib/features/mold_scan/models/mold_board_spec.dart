@@ -36,8 +36,15 @@ class MoldBoardSpec {
   // spot* (shadows only darken moderately, so they stay background).
   static const brightnessMaxRatio = 1.22;
   static const brightnessMinRatio = 0.35;
-  // Where the piece's edge is placed, as a share of its own contrast.
+  // Where the piece's edge is placed, as a share of its own contrast: up to
+  // a few pixels in, a pixel below this share is board (low enough that a
+  // stain or grain of the piece's own color is not bitten off)...
   static const edgeContrastRatio = 0.35;
+  // ...and on the outermost pixel layer, below this share. Half the contrast
+  // is where a blurred step edge really is: at 0.35 the half-covered pixels
+  // stayed in and every piece came out ~0.4 mm larger per side (a 600 mm
+  // circle measured 601).
+  static const edgeOuterRatio = 0.5;
 
   // Focal length of a typical phone main camera (26mm equivalent) as a share
   // of the photo's long side; used to estimate how far the camera was, for the
