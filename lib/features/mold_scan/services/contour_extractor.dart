@@ -68,6 +68,7 @@ class ContourExtractor {
     double minBrightnessRatio = MoldBoardSpec.brightnessMinRatio,
     double maxBrightnessRatio = MoldBoardSpec.brightnessMaxRatio,
     double edgeContrastRatio = MoldBoardSpec.edgeContrastRatio,
+    double edgeOuterRatio = MoldBoardSpec.edgeOuterRatio,
     double closingRadiusMm = 8,
     double edgeBandMm = 4,
     double fillGapMm = 150,
@@ -121,6 +122,7 @@ class ContourExtractor {
       mask,
       dist,
       edgeContrastRatio,
+      edgeOuterRatio,
       w,
       h,
       (edgeBandMm * pixelsPerMm).ceil(),
@@ -197,6 +199,7 @@ class ContourExtractor {
           refined,
           dist16,
           edgeContrastRatio,
+          edgeOuterRatio,
           rw,
           rh,
           (edgeBandMm * pixelsPerMm).ceil(),
@@ -411,10 +414,17 @@ class ContourExtractor {
   /// piece, a stain close to the board's color (dirty wood on a gray wall) is
   /// still piece, and dropping it would bite holes and notches into the
   /// outline.
+  ///
+  /// The band uses the lenient [ratio]; then the outermost layer of pixels
+  /// left (those touching the board) uses [outerRatio], half the contrast,
+  /// where a blurred step really is: a pixel less than half covered by the
+  /// piece is board. One layer only, so a pale patch on the rim loses at most
+  /// one more pixel.
   static void _placeEdgeByContrast(
     Uint8List mask,
     Uint16List dist,
     double ratio,
+    double outerRatio,
     int w,
     int h,
     int band,
@@ -443,6 +453,42 @@ class ContourExtractor {
     final minDist = max(ratio * median, 22.0);
     for (var i = 0; i < mask.length; i++) {
       if (mask[i] != 0 && interior[i] == 0 && dist[i] < minDist) mask[i] = 0;
+    }
+
+    // Each pixel touching the board is compared with the piece just inside
+    // it (2-3 px in, away from the board), capped by the piece's median: a
+    // pale rim (worn cardboard, a light painted edge) keeps its pixels.
+    final drop = <int>[];
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = y * w + x;
+        if (mask[i] == 0 || interior[i] != 0) continue;
+        int dx = 0, dy = 0;
+        if (x > 0 && mask[i - 1] == 0) {
+          dx = 1;
+        } else if (x < w - 1 && mask[i + 1] == 0) {
+          dx = -1;
+        } else if (y > 0 && mask[i - w] == 0) {
+          dy = 1;
+        } else if (y < h - 1 && mask[i + w] == 0) {
+          dy = -1;
+        } else {
+          continue;
+        }
+        var inner = -1;
+        for (final k in const [2, 3]) {
+          final ix = x + dx * k, iy = y + dy * k;
+          if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+          final j = iy * w + ix;
+          if (mask[j] != 0) inner = max(inner, dist[j]);
+        }
+        if (inner < 0) continue; // a sliver: nothing to compare with
+        final limit = outerRatio * min(inner, median);
+        if (dist[i] < limit) drop.add(i);
+      }
+    }
+    for (final i in drop) {
+      mask[i] = 0;
     }
   }
 

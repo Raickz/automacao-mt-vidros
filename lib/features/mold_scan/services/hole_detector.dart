@@ -35,6 +35,20 @@ class Hole {
     return Hole(cx, cy, r / ring.length);
   }
 
+  /// Throws [ArgumentError] when a ring of [rings] is not a usable hole:
+  /// fewer than 3 points, a coordinate that is not finite, or no radius.
+  static void checkRings(List<List<Point2D>> rings) {
+    for (final ring in rings) {
+      final ok =
+          ring.length >= 3 &&
+          ring.every((p) => p.x.isFinite && p.y.isFinite) &&
+          Hole.fromPolygon(ring).r > 0;
+      if (!ok) {
+        throw ArgumentError('Furo com posição ou diâmetro inválido.');
+      }
+    }
+  }
+
   /// The circle as a polygon of [n] points, to travel through the same
   /// transforms as the outline (rotation, scale, flips).
   List<Point2D> polygon([int n = 48]) => [
