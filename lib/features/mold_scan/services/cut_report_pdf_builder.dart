@@ -200,9 +200,7 @@ class CutReportPdfBuilder {
         : pw.ThemeData.withFont(base: font, bold: bold ?? font);
     final o = outline.normalized();
     final doc = pw.Document(title: 'Etiqueta ${job.jobCode}');
-    final qr =
-        'MT|${job.jobCode}${job.order.isEmpty ? '' : '|P${t(job.order)}'}|${t(job.name)}|${o.width.round()}x${o.height.round()}mm'
-        '${job.material.trim().isEmpty ? '' : '|${t(job.material.trim())}'}';
+    final qr = labelQrData(o, job, text: t);
     doc.addPage(
       pw.Page(
         pageFormat: const PdfPageFormat(
@@ -244,7 +242,7 @@ class CutReportPdfBuilder {
                   ),
                   pw.SizedBox(height: 3),
                   pw.Text(
-                    '${o.width.round()} x ${o.height.round()} mm',
+                    labelSize(o),
                     style: pw.TextStyle(
                       fontSize: 14,
                       fontWeight: pw.FontWeight.bold,
@@ -257,7 +255,7 @@ class CutReportPdfBuilder {
                         if (job.material.trim().isNotEmpty)
                           t(job.material.trim()),
                         if ((job.glassThicknessMm ?? 0) > 0)
-                          '${job.glassThicknessMm!.toStringAsFixed(0)} mm',
+                          '${labelMm(job.glassThicknessMm!)} mm',
                       ].join(' - '),
                       style: const pw.TextStyle(fontSize: 9),
                     ),
@@ -283,6 +281,32 @@ class CutReportPdfBuilder {
       ),
     );
     return doc.save();
+  }
+
+  /// [v] mm as printed on the label: to the tenth, without a trailing ",0"
+  /// (700 -> "700", 700.5 -> "700,5", 6.38 -> "6,4"). Rounding to the whole
+  /// millimetre printed 701 on the label of a 700,5 mm piece, and "6 mm" for
+  /// a 6,38 mm laminated glass, while the report and the DXF said otherwise.
+  static String labelMm(double v) => v
+      .toStringAsFixed(1)
+      .replaceAll(RegExp(r'\.0$'), '')
+      .replaceAll('.', ',');
+
+  /// Size line of the label: "700,5 x 250 mm".
+  static String labelSize(MoldOutline o) =>
+      '${labelMm(o.width)} x ${labelMm(o.height)} mm';
+
+  /// Text of the label's QR code, fields separated by '|'. A '|' typed in a
+  /// field becomes '/', so it cannot shift the fields after it.
+  static String labelQrData(
+    MoldOutline o,
+    CutJob job, {
+    String Function(String) text = _a,
+  }) {
+    String f(String s) => text(s).replaceAll('|', '/');
+    final material = job.material.trim();
+    return 'MT|${job.jobCode}${job.order.isEmpty ? '' : '|P${f(job.order)}'}|${f(job.name)}'
+        '|${labelMm(o.width)}x${labelMm(o.height)}mm${material.isEmpty ? '' : '|${f(material)}'}';
   }
 
   static pw.Widget _table(List<List<String>> rows, String Function(String) t) {
