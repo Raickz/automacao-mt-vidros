@@ -30,9 +30,15 @@ class ContourResult {
   /// 'à esquerda', 'à direita'): anything beyond them was cut off.
   final List<String> touchedSides;
 
+  /// Indices (in the order given to the extractor) of the excluded regions
+  /// (the QR markers) the piece reaches: whatever of it lay inside one was
+  /// cut away, leaving a notch in the outline.
+  final List<int> touchedRegions;
+
   const ContourResult({
     required this.contourMm,
     required this.areaPx,
     this.touchedSides = const [],
+    this.touchedRegions = const [],
   });
 }

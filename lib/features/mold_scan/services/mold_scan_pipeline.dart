@@ -330,6 +330,24 @@ class MoldScanPipeline {
       );
     }
 
+    if (extracted.touchedRegions.isNotEmpty) {
+      const names = {
+        BoardCorner.topLeft: 'superior esquerdo',
+        BoardCorner.topRight: 'superior direito',
+        BoardCorner.bottomRight: 'inferior direito',
+        BoardCorner.bottomLeft: 'inferior esquerdo',
+      };
+      final corners = [
+        for (final i in extracted.touchedRegions) names[BoardCorner.values[i]]!,
+      ];
+      warnings.add(
+        'ATENÇÃO: o molde encosta na área do QR ${corners.length == 1 ? 'do canto' : 'dos cantos'} '
+        '${corners.join(' e ')}. O app não mede nada ali, então a parte do molde que entrou nessa área '
+        'ficou fora do contorno (sai um dente cortado na peça). Afaste o molde pelo menos 2 cm da folha '
+        'do QR e tire outra foto.',
+      );
+    }
+
     final taper = _taperWarning(contour);
     if (taper != null) warnings.add(taper);
 
