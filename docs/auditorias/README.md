@@ -28,9 +28,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 ## Execuções
 
-- [2026-12-28](2026-12-28.md) — molde encostando na área de um QR perdia um pedaço do contorno sem aviso
-  (canto a 75 mm do QR: dente de 43 × 43 mm, mesma caixa externa); etiqueta com décimo de milímetro na medida
-  e na espessura do vidro, e `|` no nome não desloca mais o QR.
 - [2026-11-24](2026-11-24.md) — primeira execução: CI em todo PR, SVG em UTF-8, "Meus moldes" à prova de
   registro corrompido, fotos 16 bits/cinza, limite de dimensões da foto, NaN nos campos numéricos.
   Segunda execução no mesmo dia: espessura digitada errada não encolhe mais o molde em silêncio; PNG/WebP
@@ -60,3 +57,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
   inválido; teste de quadro de cabeça para baixo e girado 90° na foto.
 - [2026-12-21](2026-12-21.md) — desconto de espessura não arredonda mais cada lado ao milímetro inteiro (até
   ~1 mm de erro na peça); SAG/DXF acima de 5 MB na fila da mesa é recusado antes de ler.
+- [2026-12-28](2026-12-28.md) — molde encostando na área de um QR perdia um pedaço do contorno sem aviso
+  (canto a 75 mm do QR: dente de 43 × 43 mm, mesma caixa externa); etiqueta com décimo de milímetro na medida
+  e na espessura do vidro, e `|` no nome não desloca mais o QR.
