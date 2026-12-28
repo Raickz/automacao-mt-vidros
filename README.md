@@ -60,7 +60,8 @@ ver a foto e marcar como cortado, com um passo a passo até a mesa. Pedido e cli
 3. **Foto.** O molde precisa estar **inteiro no mesmo plano dos QR**: deitado no chão com os 4 QR colados no
    chão em volta, ou encostado inteiro num quadro que tem os QR. Molde apoiado na parede com o pé afastado (ou
    sobre calço) não está no plano: a parte de baixo fica mais perto da câmera e sai maior (num teste real, 45 cm
-   no topo viraram 48 cm embaixo). O app avisa quando o contorno alarga para um lado. Molde sobre o quadro, 2 a 3 m de distância, de frente, com os 4 marcadores inteiros na foto.
+   no topo viraram 48 cm embaixo). O app avisa quando o contorno alarga para um lado. Molde sobre o quadro, 2 a 3 m de distância, de frente, com os 4 marcadores inteiros na foto. Deixe o molde a pelo menos 2 cm das folhas dos QR: a área em volta de
+   cada QR não é medida, e o pedaço do molde que entrar nela some do contorno (o app avisa).
    Use a foto original da câmera, não a enviada por WhatsApp. O molde deve ficar a pelo menos 5 cm das
    bordas do quadro e fora dos 4 cantos.
 4. **Resultado.** Confira a linha rosa na prévia (ela deve acompanhar a borda externa do molde) e as
