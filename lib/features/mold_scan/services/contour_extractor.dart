@@ -242,10 +242,28 @@ class ContourExtractor {
       }
     }
 
+    // A piece that reaches into a marker's excluded square loses the part
+    // inside it: a rectangle with a corner 75 mm from a QR center came out
+    // with a 43 x 43 mm bite, same bounding box, and no word about it.
+    final touchedRegions = <int>[];
+    for (var i = 0; i < excludedRegionsMm.length; i++) {
+      final r = excludedRegionsMm[i];
+      final l = (r.left * pixelsPerMm).floor() - 2,
+          rt = (r.right * pixelsPerMm).ceil() + 2,
+          t = (r.top * pixelsPerMm).floor() - 2,
+          b = (r.bottom * pixelsPerMm).ceil() + 2;
+      if (boundary.any(
+        (p) => p.$1 >= l && p.$1 <= rt && p.$2 >= t && p.$2 <= b,
+      )) {
+        touchedRegions.add(i);
+      }
+    }
+
     return ContourResult(
       contourMm: boundaryToMillimeters(boundary, pixelsPerMm),
       areaPx: largest.bestCount,
       touchedSides: [...touched],
+      touchedRegions: touchedRegions,
     );
   }
 

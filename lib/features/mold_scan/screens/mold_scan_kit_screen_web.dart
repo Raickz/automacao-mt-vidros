@@ -758,6 +758,7 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
           const Text(
             'O molde precisa estar inteiro no mesmo plano dos QR: deitado no chão com os QR no chão, ou '
             'encostado inteiro no quadro. Molde inclinado ou com o pé afastado da parede sai maior embaixo. '
+            'Deixe o molde a pelo menos 2 cm das folhas dos QR. '
             'Mostre os 4 marcadores inteiros e nítidos, de 2 a 3 m, de frente para o quadro. '
             'Use a foto original da câmera, não a enviada por WhatsApp.',
             style: TextStyle(
