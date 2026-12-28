@@ -11,6 +11,7 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
+| 2026-12-28 | Informativo (precisão) | Molde que entra na área ignorada em volta de um QR (±117 mm do centro) perde esse pedaço do contorno: agora há aviso, mas a peça não é recusada nem a área aparece na prévia. Conferir o aviso em foto real. | `services/contour_extractor.dart`, `services/mold_scan_pipeline.dart` |
 | 2026-12-24 | Informativo (precisão) | Borda posta na metade do contraste (antes 35%): conferir com a trena na próxima peça real, sobretudo foto pouco nítida. | `services/contour_extractor.dart` |
 | 2026-12-21 | Informativo (desempenho) | Desconto de espessura agora usa grade mais fina (~0,3 s por cálculo na VM, guardado entre redesenhos); medir no navegador com molde de 3 m. | `services/camera_pose.dart` |
 | 2026-12-10 | Informativo | Mancha escura redonda (nó, parafuso, tinta) vira furo "já furado"; furo já furado em fundo claro não é visto. Dependabot desligado no repositório (a rotina não alcança osv.dev nem o banco de avisos do GitHub). | `services/hole_detector.dart`, configurações do GitHub |
@@ -27,6 +28,9 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 ## Execuções
 
+- [2026-12-28](2026-12-28.md) — molde encostando na área de um QR perdia um pedaço do contorno sem aviso
+  (canto a 75 mm do QR: dente de 43 × 43 mm, mesma caixa externa); etiqueta com décimo de milímetro na medida
+  e na espessura do vidro, e `|` no nome não desloca mais o QR.
 - [2026-11-24](2026-11-24.md) — primeira execução: CI em todo PR, SVG em UTF-8, "Meus moldes" à prova de
   registro corrompido, fotos 16 bits/cinza, limite de dimensões da foto, NaN nos campos numéricos.
   Segunda execução no mesmo dia: espessura digitada errada não encolhe mais o molde em silêncio; PNG/WebP
