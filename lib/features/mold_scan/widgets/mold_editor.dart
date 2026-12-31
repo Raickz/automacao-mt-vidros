@@ -404,9 +404,9 @@ class _MoldEditorState extends State<MoldEditor> {
   }
 
   Quote get _quote => Quote(
-    pricePerM2: Quote.unitPrice(_num(_priceM2)),
-    pricePerMeter: Quote.unitPrice(_num(_priceM)),
-    quantity: (int.tryParse(_qty.text.trim()) ?? 1).clamp(1, 9999),
+    pricePerM2: Quote.unitPrice(parseMoney(_priceM2.text)),
+    pricePerMeter: Quote.unitPrice(parseMoney(_priceM.text)),
+    quantity: (parseQuantity(_qty.text) ?? 1).clamp(1, 9999),
   );
 
   /// The outline exactly as it will be written: size, curve type, margin.
@@ -1518,8 +1518,9 @@ class _MoldEditorState extends State<MoldEditor> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Vidro (R\$/m²)',
+                    errorText: _badNumber(_priceM2.text, parseMoney),
                   ),
                   onChanged: (_) => _savePrices(),
                 ),
@@ -1531,7 +1532,10 @@ class _MoldEditorState extends State<MoldEditor> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(labelText: 'Borda (R\$/m)'),
+                  decoration: InputDecoration(
+                    labelText: 'Borda (R\$/m)',
+                    errorText: _badNumber(_priceM.text, parseMoney),
+                  ),
                   onChanged: (_) => _savePrices(),
                 ),
               ),
@@ -1541,7 +1545,10 @@ class _MoldEditorState extends State<MoldEditor> {
                 child: TextField(
                   controller: _qty,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Qtd.'),
+                  decoration: InputDecoration(
+                    labelText: 'Qtd.',
+                    errorText: _badNumber(_qty.text, parseQuantity),
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
               ),
@@ -1689,6 +1696,11 @@ class _MoldEditorState extends State<MoldEditor> {
     _measure = const [];
     if (!_sizeTyped) _resetSize();
   });
+
+  /// "Inválido" under a typed value that is not read as a number, instead of
+  /// leaving it out of the quote without a word.
+  static String? _badNumber(String text, num? Function(String) parse) =>
+      text.trim().isEmpty || parse(text) != null ? null : 'Inválido';
 
   void _savePrices() {
     MoldStore.setPrices(_priceM2.text.trim(), _priceM.text.trim());
