@@ -722,7 +722,9 @@ class _MoldScanKitScreenState extends State<MoldScanKitScreen> {
               const Expanded(
                 child: Text(
                   'Contorno medido, sobre a foto vista de cima. Ele deve acompanhar a borda externa do '
-                  'molde, de ponta a ponta. Se não acompanhar, as medidas não valem: refaça a foto.',
+                  'molde, de ponta a ponta. Se não acompanhar, as medidas não valem: refaça a foto. '
+                  'Os quadrados brancos em volta dos QR são áreas que o app não mede; se um ficou '
+                  'vermelho, o molde entrou nele e perdeu esse pedaço.',
                   style: TextStyle(
                     color: MoldScanColors.textSecondary,
                     fontSize: 14.5,
