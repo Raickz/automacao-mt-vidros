@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
@@ -5,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 import 'cut_job.dart';
+import 'hole_detector.dart';
 import 'mold_outline.dart';
 import 'quote.dart';
 
@@ -33,12 +35,14 @@ class CutReportPdfBuilder {
     final logo = logoPng == null ? null : pw.MemoryImage(logoPng);
     String mm(double v) => '${v.toStringAsFixed(1).replaceAll('.', ',')} mm';
 
+    final holes = [for (final ring in o.holes) Hole.fromPolygon(ring)];
+    final holesArea = holes.fold(0.0, (a, h) => a + math.pi * h.r * h.r);
     final rows = <List<String>>[
       ['Largura', mm(o.width)],
       ['Altura', mm(o.height)],
       [
-        'Área da peça',
-        '${(o.areaMm2 / 1e6).toStringAsFixed(3).replaceAll('.', ',')} m²',
+        holes.isEmpty ? 'Área da peça' : 'Área da peça (sem os furos)',
+        '${((o.areaMm2 - holesArea) / 1e6).toStringAsFixed(3).replaceAll('.', ',')} m²',
       ],
       [
         'Área cobrada (L × A)',
@@ -55,131 +59,154 @@ class CutReportPdfBuilder {
       if (job.material.trim().isNotEmpty) ['Material', job.material.trim()],
       if (job.glassThicknessMm != null && job.glassThicknessMm! > 0)
         ['Espessura', mm(job.glassThicknessMm!)],
+      // The holes go to the DXF and the SAG: the paper the cutter checks
+      // must show them too, with the same diameter and position.
+      if (holes.isNotEmpty) ['Furos', '${holes.length}'],
+      for (var i = 0; i < holes.length; i++)
+        [
+          'Furo ${i + 1}',
+          'Ø ${mm(holes[i].diameter)}, centro a ${mm(holes[i].x)} da esquerda '
+              'e ${mm(holes[i].y)} do topo',
+        ],
       ['Arquivo', 'DXF em milímetros, escala 1:1, origem 0,0'],
     ];
 
+    // MultiPage: a fixed page silently dropped whatever did not fit (long
+    // cutting instructions took the whole quote, Total included, with them).
     doc.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         theme: theme,
         margin: const pw.EdgeInsets.all(28),
-        build: (ctx) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Row(
-              children: [
-                if (logo != null)
-                  pw.Container(height: 40, child: pw.Image(logo)),
-                if (logo != null) pw.SizedBox(width: 12),
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        t('Relatório de corte'),
-                        style: pw.TextStyle(
-                          fontSize: 20,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.Text(
-                        t(job.name),
-                        style: const pw.TextStyle(fontSize: 12),
-                      ),
-                    ],
+        footer: (ctx) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 8),
+          child: pw.Row(
+            children: [
+              pw.Expanded(
+                child: pw.Text(
+                  t(
+                    'Medidas a conferir na trena antes do corte. Gerado pelo app Digitalizar molde – Marabá Temper.',
+                  ),
+                  style: const pw.TextStyle(
+                    fontSize: 8,
+                    color: PdfColors.grey600,
                   ),
                 ),
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+              ),
+              if (ctx.pagesCount > 1)
+                pw.Text(
+                  t('Página ${ctx.pageNumber} de ${ctx.pagesCount}'),
+                  style: const pw.TextStyle(
+                    fontSize: 8,
+                    color: PdfColors.grey600,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        build: (ctx) => [
+          pw.Row(
+            children: [
+              if (logo != null) pw.Container(height: 40, child: pw.Image(logo)),
+              if (logo != null) pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      job.jobCode,
+                      t('Relatório de corte'),
                       style: pw.TextStyle(
-                        fontSize: 11,
+                        fontSize: 20,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
                     pw.Text(
-                      job.dateText,
-                      style: const pw.TextStyle(
-                        fontSize: 9,
-                        color: PdfColors.grey700,
-                      ),
+                      t(job.name),
+                      style: const pw.TextStyle(fontSize: 12),
                     ),
                   ],
                 ),
-              ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text(
+                    job.jobCode,
+                    style: pw.TextStyle(
+                      fontSize: 11,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                  pw.Text(
+                    job.dateText,
+                    style: const pw.TextStyle(
+                      fontSize: 9,
+                      color: PdfColors.grey700,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 10),
+          pw.Divider(color: PdfColors.grey400),
+          pw.SizedBox(height: 6),
+          pw.Container(
+            height: job.quote.isEmpty && job.instructions.trim().isEmpty
+                ? 400
+                : 290,
+            width: double.infinity,
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
             ),
+            child: pw.CustomPaint(
+              painter: (canvas, size) => _drawing(canvas, size, o, holes),
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Text(
+            t('Dados técnicos'),
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          _table(rows, t),
+          if (job.instructions.trim().isNotEmpty) ...[
             pw.SizedBox(height: 10),
-            pw.Divider(color: PdfColors.grey400),
-            pw.SizedBox(height: 6),
-            pw.Container(
-              height: job.quote.isEmpty && job.instructions.trim().isEmpty
-                  ? 400
-                  : 290,
-              width: double.infinity,
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
-              ),
-              child: pw.CustomPaint(
-                painter: (canvas, size) => _drawing(canvas, size, o),
-              ),
-            ),
-            pw.SizedBox(height: 14),
             pw.Text(
-              t('Dados técnicos'),
+              t('Instruções de corte'),
+              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+            ),
+            // One paragraph per line, so a long text flows onto the next
+            // page instead of being cut.
+            for (final line in job.instructions.trim().split(RegExp(r'\r?\n')))
+              pw.Text(
+                line.trim().isEmpty ? ' ' : t(line),
+                style: const pw.TextStyle(fontSize: 10),
+              ),
+          ],
+          if (!job.quote.isEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              t('Orçamento'),
               style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
             ),
             pw.SizedBox(height: 6),
-            _table(rows, t),
-            if (job.instructions.trim().isNotEmpty) ...[
-              pw.SizedBox(height: 10),
-              pw.Text(
-                t('Instruções de corte'),
-                style: pw.TextStyle(
-                  fontSize: 11,
-                  fontWeight: pw.FontWeight.bold,
-                ),
-              ),
-              pw.Text(
-                t(job.instructions.trim()),
-                style: const pw.TextStyle(fontSize: 10),
-              ),
-            ],
-            if (!job.quote.isEmpty) ...[
-              pw.SizedBox(height: 12),
-              pw.Text(
-                t('Orçamento'),
-                style: pw.TextStyle(
-                  fontSize: 13,
-                  fontWeight: pw.FontWeight.bold,
-                ),
-              ),
-              pw.SizedBox(height: 6),
-              _table([
-                ['Quantidade', '${job.quote.quantity}'],
-                if (job.quote.pricePerM2 > 0)
-                  [
-                    'Vidro (${Quote.brl(job.quote.pricePerM2)}/m²)',
-                    Quote.brl(job.quote.glass(o)),
-                  ],
-                if (job.quote.pricePerMeter > 0)
-                  [
-                    'Acabamento de borda (${Quote.brl(job.quote.pricePerMeter)}/m)',
-                    Quote.brl(job.quote.edge(o)),
-                  ],
-                ['Total', Quote.brl(job.quote.total(o))],
-              ], t),
-            ],
-            pw.Spacer(),
-            pw.Text(
-              t(
-                'Medidas a conferir na trena antes do corte. Gerado pelo app Digitalizar molde – Marabá Temper.',
-              ),
-              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
-            ),
+            _table([
+              ['Quantidade', '${job.quote.quantity}'],
+              if (job.quote.pricePerM2 > 0)
+                [
+                  'Vidro (${Quote.brl(job.quote.pricePerM2)}/m²)',
+                  Quote.brl(job.quote.glass(o)),
+                ],
+              if (job.quote.pricePerMeter > 0)
+                [
+                  'Acabamento de borda (${Quote.brl(job.quote.pricePerMeter)}/m)',
+                  Quote.brl(job.quote.edge(o)),
+                ],
+              ['Total', Quote.brl(job.quote.total(o))],
+            ], t),
           ],
-        ),
+        ],
       ),
     );
     return doc.save();
@@ -287,10 +314,8 @@ class CutReportPdfBuilder {
   /// (700 -> "700", 700.5 -> "700,5", 6.38 -> "6,4"). Rounding to the whole
   /// millimetre printed 701 on the label of a 700,5 mm piece, and "6 mm" for
   /// a 6,38 mm laminated glass, while the report and the DXF said otherwise.
-  static String labelMm(double v) => v
-      .toStringAsFixed(1)
-      .replaceAll(RegExp(r'\.0$'), '')
-      .replaceAll('.', ',');
+  static String labelMm(double v) =>
+      v.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
 
   /// Size line of the label: "700,5 x 250 mm".
   static String labelSize(MoldOutline o) =>
@@ -350,7 +375,12 @@ class CutReportPdfBuilder {
   }
 
   /// Outline fitted in the box, with width and height dimension lines.
-  static void _drawing(PdfGraphics canvas, PdfPoint size, MoldOutline o) {
+  static void _drawing(
+    PdfGraphics canvas,
+    PdfPoint size,
+    MoldOutline o,
+    List<Hole> holes,
+  ) {
     if (o.width <= 0 || o.height <= 0) return;
     const pad = 36.0;
     final k = [
@@ -382,6 +412,15 @@ class CutReportPdfBuilder {
       ..setStrokeColor(PdfColor.fromHex('#E0115F'))
       ..setLineWidth(1.4)
       ..strokePath();
+    for (final hole in holes) {
+      canvas.drawEllipse(px(hole.x), py(hole.y), hole.r * k, hole.r * k);
+    }
+    if (holes.isNotEmpty) {
+      canvas
+        ..setStrokeColor(PdfColor.fromHex('#E0115F'))
+        ..setLineWidth(1.0)
+        ..strokePath();
+    }
 
     canvas
       ..setStrokeColor(PdfColors.grey800)
@@ -427,8 +466,8 @@ class CutReportPdfBuilder {
 
   /// Folds Portuguese accents so the built-in font can print the text.
   static String _a(String s) {
-    const from = 'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ×²';
-    const to = 'aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUCx2';
+    const from = 'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ×²–—Øø';
+    const to = 'aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUCx2--DD';
     final b = StringBuffer();
     for (final ch in s.runes) {
       final c = String.fromCharCode(ch);

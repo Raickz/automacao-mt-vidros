@@ -11,7 +11,8 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 
 | Desde | Gravidade | Item | Onde |
 |---|---|---|---|
-| 2026-12-28 | Informativo (precisão) | Molde que entra na área ignorada em volta de um QR (±117 mm do centro) perde esse pedaço do contorno: agora há aviso, mas a peça não é recusada nem a área aparece na prévia. Conferir o aviso em foto real. | `services/contour_extractor.dart`, `services/mold_scan_pipeline.dart` |
+| 2026-12-31 | Baixa (precisão) | Vão fechado como "mancha" só se a boca tiver até 25 mm: rasgo ou entalhe estreito (até ~25 mm de largura) com o molde girado ainda pode ser fechado. Rasgos de 40-60 mm girados agora medem certo. Conferir em foto real de molde com recorte colado girado. | `services/mask_ops.dart` (`fillEnclosed`) |
+| 2026-12-28 | Informativo (precisão) | Molde que entra na área ignorada em volta de um QR (±117 mm do centro) perde esse pedaço do contorno: há aviso e, desde 2026-12-31, o quadrado fica vermelho na prévia, mas a peça não é recusada. Conferir o aviso em foto real. | `services/contour_extractor.dart`, `services/mold_scan_pipeline.dart` |
 | 2026-12-24 | Informativo (precisão) | Borda posta na metade do contraste (antes 35%): conferir com a trena na próxima peça real, sobretudo foto pouco nítida. | `services/contour_extractor.dart` |
 | 2026-12-21 | Informativo (desempenho) | Desconto de espessura agora usa grade mais fina (~0,3 s por cálculo na VM, guardado entre redesenhos); medir no navegador com molde de 3 m. | `services/camera_pose.dart` |
 | 2026-12-10 | Informativo | Mancha escura redonda (nó, parafuso, tinta) vira furo "já furado"; furo já furado em fundo claro não é visto. Dependabot desligado no repositório (a rotina não alcança osv.dev nem o banco de avisos do GitHub). | `services/hole_detector.dart`, configurações do GitHub |
@@ -60,3 +61,6 @@ Consolidado de todas as auditorias. Atualize ao abrir ou fechar um item.
 - [2026-12-28](2026-12-28.md) — molde encostando na área de um QR perdia um pedaço do contorno sem aviso
   (canto a 75 mm do QR: dente de 43 × 43 mm, mesma caixa externa); etiqueta com décimo de milímetro na medida
   e na espessura do vidro, e `|` no nome não desloca mais o QR.
+- [2026-12-31](2026-12-31.md) — rasgo/entalhe em molde colado girado não é mais preenchido (rasgo de 60 mm a
+  45° saía com +9 400 mm², mesma largura × altura); SVG e relatório mostram os furos; relatório não perde
+  mais o orçamento com instruções longas; preço "1.200" não vira R$ 1,20; prévia mostra as áreas dos QR.

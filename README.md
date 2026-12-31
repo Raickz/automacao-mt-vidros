@@ -65,7 +65,8 @@ ver a foto e marcar como cortado, com um passo a passo até a mesa. Pedido e cli
    Use a foto original da câmera, não a enviada por WhatsApp. O molde deve ficar a pelo menos 5 cm das
    bordas do quadro e fora dos 4 cantos.
 4. **Resultado.** Confira a linha rosa na prévia (ela deve acompanhar a borda externa do molde) e as
-   medidas. Informe a **espessura do molde**: o topo de um molde grosso fica mais perto da câmera que o
+   medidas. Os quadrados brancos em volta dos QR são áreas que o app não mede; vermelho quer dizer que o
+   molde entrou nele (refaça a foto com o molde mais afastado). Informe a **espessura do molde**: o topo de um molde grosso fica mais perto da câmera que o
    quadro e aparece maior (uma porta de 35 mm a 2,6 m aparece 2 cm maior). O app desconta isso. Baixe o DXF.
    Moldes de até 3 m cabem numa área de até 12 m² entre os QR (ex.: 3,4 × 2,0 m); use a foto de 12 MP inteira.
    Material, espessura e instruções de corte vão como comentários dentro do DXF e no nome do arquivo.
@@ -88,7 +89,8 @@ Abre por **"Ajustar medida, margem, PDF e orçamento"** (molde digitalizado) ou 
 - **Medir** (dois toques no desenho) e **grade de 10 cm**.
 - **Orçamento rápido**: vidro por m² do retângulo (largura × altura) + borda por metro de linha de corte, ×
   quantidade. Os preços ficam salvos no aparelho.
-- **Exportar**: DXF 1:1, SVG, relatório de corte em PDF (desenho cotado, dados técnicos, orçamento) e
+- **Exportar**: DXF 1:1, SVG (com os furos), relatório de corte em PDF (desenho cotado com os furos, dados
+  técnicos, orçamento; passa para outra página se as instruções forem longas) e
   etiqueta 100 × 60 mm com QR (código do serviço, nome, medida, material).
 
 ## Biblioteca

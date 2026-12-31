@@ -287,6 +287,9 @@ class MoldScanPipeline {
 
     await stage('Extraindo o contorno do molde...');
     final ContourResult extracted;
+    final excluded = [
+      for (final c in BoardCorner.values) c.markerExclusionRectMm(geometry),
+    ];
     try {
       final background = BackgroundModel.estimate(
         image: rectified,
@@ -298,9 +301,7 @@ class MoldScanPipeline {
         image: rectified,
         background: background,
         pixelsPerMm: pixelsPerMm,
-        excludedRegionsMm: [
-          for (final c in BoardCorner.values) c.markerExclusionRectMm(geometry),
-        ],
+        excludedRegionsMm: excluded,
         ignoreBorderMm: ignoreBorderMm,
       );
     } on ContourExtractionException catch (e) {
@@ -343,7 +344,7 @@ class MoldScanPipeline {
       warnings.add(
         'ATENÇÃO: o molde encosta na área do QR ${corners.length == 1 ? 'do canto' : 'dos cantos'} '
         '${corners.join(' e ')}. O app não mede nada ali, então a parte do molde que entrou nessa área '
-        'ficou fora do contorno (sai um dente cortado na peça). Afaste o molde pelo menos 2 cm da folha '
+        'ficou fora do contorno (sai um dente cortado na peça; na prévia, o quadrado vermelho). Afaste o molde pelo menos 2 cm da folha '
         'do QR e tire outra foto.',
       );
     }
@@ -360,7 +361,13 @@ class MoldScanPipeline {
     );
 
     await stage('Montando a prévia...');
-    final preview = _buildPreview(rectified, contour, holes);
+    final preview = _buildPreview(
+      rectified,
+      contour,
+      holes,
+      excluded: excluded,
+      touched: extracted.touchedRegions,
+    );
 
     return MoldScanResult(
       contourMm: contour,
@@ -596,17 +603,39 @@ class MoldScanPipeline {
         for (final c in _cornerOrder) c.knownPositionMm(board),
       ]);
 
+  /// Outline of the areas around the QR where nothing is measured, in the
+  /// preview: so the seller sees where the mold must not go.
+  static final previewExcludedColor = img.ColorRgb8(255, 255, 255);
+
+  /// The same, for an area the mold reaches into (a piece of it was lost).
+  static final previewTouchedColor = img.ColorRgb8(255, 0, 0);
+
   static Uint8List _buildPreview(
     img.Image rectified,
     List<Point2D> contour,
-    List<Hole> holes,
-  ) {
+    List<Hole> holes, {
+    List<MmRect> excluded = const [],
+    List<int> touched = const [],
+  }) {
     final scale = previewWidth / rectified.width;
     final small = img.copyResize(
       rectified,
       width: previewWidth,
       interpolation: img.Interpolation.average,
     );
+    int px(double mm) => (mm * pixelsPerMm * scale).round();
+    for (var i = 0; i < excluded.length; i++) {
+      final r = excluded[i], hit = touched.contains(i);
+      img.drawRect(
+        small,
+        x1: px(r.left),
+        y1: px(r.top),
+        x2: px(r.right),
+        y2: px(r.bottom),
+        color: hit ? previewTouchedColor : previewExcludedColor,
+        thickness: hit ? 4 : 2,
+      );
+    }
     final color = img.ColorRgb8(255, 40, 120);
     for (var i = 0; i < contour.length; i++) {
       final a = contour[i], b = contour[(i + 1) % contour.length];

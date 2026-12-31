@@ -1,5 +1,6 @@
 // ignore_for_file: avoid_print
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:mt_vidros_app/features/mold_scan/models/board_geometry.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/homography.dart';
 import 'package:mt_vidros_app/features/mold_scan/services/mold_scan_pipeline.dart';
@@ -55,6 +56,21 @@ void main() {
         r.warnings.firstWhere((w) => w.contains('encosta na área do QR')),
         contains('superior esquerdo'),
       );
+
+      // A prévia mostra as áreas ignoradas: branco em volta dos QR, vermelho
+      // na que o molde invadiu. Quadro de 2500 mm em 1000 px: 0,4 px/mm.
+      final preview = img.decodeJpg(r.previewPng!)!;
+      bool near(int x, int y, bool Function(img.Pixel) ok) => [
+        for (var dx = -2; dx <= 2; dx++) preview.getPixel(x + dx, y),
+      ].any(ok);
+      bool red(img.Pixel p) => p.r > 190 && p.g < 90 && p.b < 90;
+      bool white(img.Pixel p) => p.r > 215 && p.g > 215 && p.b > 215;
+      // Lado direito da área do QR superior esquerdo (150 + 117 mm), na
+      // altura do centro do QR (150 mm), fora do molde.
+      expect(near(107, 60, red), isTrue, reason: 'área invadida em vermelho');
+      // Lado esquerdo da área do QR superior direito (2350 - 117 mm).
+      expect(near(893, 60, white), isTrue, reason: 'área livre em branco');
+      expect(near(893, 60, red), isFalse);
     },
     timeout: timeout,
   );
