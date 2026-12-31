@@ -119,6 +119,40 @@ void main() {
     },
   );
 
+  test('fillEnclosed com maxMouth: mancha que vaza por fresta fecha, rasgo girado não', () {
+    const W = 200, H = 200;
+    final m = Uint8List(W * H);
+    for (var y = 20; y < 180; y++) {
+      for (var x = 20; x < 180; x++) {
+        m[y * W + x] = 1;
+      }
+    }
+    // Mancha 30 x 30 no meio de cima, vazando para fora por uma fresta
+    // diagonal de 2 px (aberta para cima e para a direita).
+    for (var y = 40; y < 70; y++) {
+      for (var x = 60; x < 90; x++) {
+        m[y * W + x] = 0;
+      }
+    }
+    for (var k = 0; k < 25; k++) {
+      for (var t = 0; t < 2; t++) {
+        m[(40 - k) * W + 89 + k + t] = 0;
+      }
+    }
+    // Rasgo de 20 px de largura a 45°, vindo do canto de baixo à direita.
+    for (var y = 100; y < 180; y++) {
+      for (var x = 100; x < 180; x++) {
+        if (((x - y)).abs() <= 10) m[y * W + x] = 0;
+      }
+    }
+    final out = fillEnclosed(m, W, H, 60, maxMouth: 8);
+    expect(out[55 * W + 75], 1, reason: 'mancha que vaza pela fresta fecha');
+    expect(out[130 * W + 130], 0, reason: 'rasgo girado continua aberto');
+    expect(out[150 * W + 150], 0);
+    // Sem o limite, o rasgo girado era preenchido (o defeito).
+    expect(fillEnclosed(m, W, H, 60)[130 * W + 130], 1);
+  });
+
   test('fillHoles: mancha cercada por borda fina vira peça; reentrância aberta não', () {
     const W = 40, H = 40;
     final m = Uint8List(W * H);

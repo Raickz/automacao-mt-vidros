@@ -72,6 +72,7 @@ class ContourExtractor {
     double closingRadiusMm = 8,
     double edgeBandMm = 4,
     double fillGapMm = 150,
+    double fillMouthMm = 25,
     double colorCoreMm = 25,
     double colorReachMm = 30,
     double speckAreaMm2 = 150,
@@ -133,6 +134,7 @@ class ContourExtractor {
     final closeR = (closingRadiusMm * pixelsPerMm).round();
     final sliverR = (sliverRadiusMm * pixelsPerMm).round();
     final fillGap = (fillGapMm * pixelsPerMm).round();
+    final fillMouth = (fillMouthMm * pixelsPerMm).round();
     Uint8List clean(Uint8List m, int w, int h) {
       if (speck > 0) removeSmallComponents(m, w, h, speck);
       if (closeR > 0) m = closeGaps(m, w, h, closeR);
@@ -146,7 +148,9 @@ class ContourExtractor {
           edgeZone: band > 0 ? band + sliverR + 2 : 0,
         );
       }
-      if (fillGap > 0) m = fillEnclosed(m, w, h, fillGap);
+      if (fillGap > 0) {
+        m = fillEnclosed(m, w, h, fillGap, maxMouth: fillMouth);
+      }
       return m;
     }
 

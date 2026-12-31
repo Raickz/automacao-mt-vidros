@@ -127,7 +127,21 @@ void dropSlivers(Uint8List mask, int w, int h, int r, {int edgeZone = 0}) {
 /// that read as "board" leave holes and bites that this closes, while a real
 /// concavity of the outline (the notch of a heart, the inside of an L or a
 /// C) is open to at least one side and stays as it is.
-Uint8List fillEnclosed(Uint8List mask, int w, int h, int maxGap) {
+///
+/// The 4 directions alone are not enough: a slot or notch that is narrower
+/// than 90° and lies turned on the board (a hinge cut-out on a mold glued at
+/// 30°) has a wall on all 4 axes and was almost entirely filled, with the
+/// same width x height and no warning. So each patch to fill is checked for
+/// how wide it stays open to the board that was not filled: a stain that
+/// leaks out through a crack opens by a few mm, a real slot by its whole
+/// width. Patches open by more than [maxMouth] px are left as board.
+Uint8List fillEnclosed(
+  Uint8List mask,
+  int w,
+  int h,
+  int maxGap, {
+  int? maxMouth,
+}) {
   final out = Uint8List.fromList(mask);
   final big = maxGap + 1;
   // 16-bit: distances only matter up to maxGap + 1, and four 32-bit maps of a
@@ -171,7 +185,62 @@ Uint8List fillEnclosed(Uint8List mask, int w, int h, int maxGap) {
       out[i] = 1;
     }
   }
+  if (maxMouth != null) _keepNarrowMouths(mask, out, w, h, maxMouth);
   return out;
+}
+
+/// Undoes, in [out], each 4-connected patch added over [mask] whose border
+/// with the board left unfilled (or the image edge) is longer than
+/// [maxMouth] pixels.
+void _keepNarrowMouths(
+  Uint8List mask,
+  Uint8List out,
+  int w,
+  int h,
+  int maxMouth,
+) {
+  final n = w * h;
+  var added = 0;
+  for (var i = 0; i < n; i++) {
+    if (out[i] == 1 && mask[i] == 0) added++;
+  }
+  if (added == 0) return;
+  // 2 = patch being measured, 3 = patch kept. Each patch is walked once to
+  // measure it and, if refused, once more (from its pixel list) to undo it.
+  final patch = Int32List(added);
+  bool board(int q) => out[q] == 0;
+  for (var s = 0; s < n; s++) {
+    if (out[s] != 1 || mask[s] != 0) continue;
+    var len = 0, head = 0, mouth = 0;
+    out[s] = 2;
+    patch[len++] = s;
+    while (head < len) {
+      final p = patch[head++];
+      final x = p % w, y = p ~/ w;
+      void visit(bool inImage, int q) {
+        if (!inImage) {
+          mouth++;
+        } else if (board(q)) {
+          mouth++;
+        } else if (out[q] == 1 && mask[q] == 0) {
+          out[q] = 2;
+          patch[len++] = q;
+        }
+      }
+
+      visit(x > 0, p - 1);
+      visit(x < w - 1, p + 1);
+      visit(y > 0, p - w);
+      visit(y < h - 1, p + w);
+    }
+    final keep = mouth <= maxMouth;
+    for (var k = 0; k < len; k++) {
+      out[patch[k]] = keep ? 3 : 0;
+    }
+  }
+  for (var i = 0; i < n; i++) {
+    if (out[i] == 3) out[i] = 1;
+  }
 }
 
 /// Marks as foreground every background pixel that the background around
